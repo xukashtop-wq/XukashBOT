@@ -135,7 +135,7 @@ public class XukashBotClient implements ClientModInitializer {
         lastZ = player.getZ();
 
         if (walkPath.isEmpty() || walkPathIndex >= walkPath.size()
-                || walkStuckTicks >= 8 || walkRepathTicks == 0) {
+                || walkStuckTicks >= 8) {
             List<BlockPos> newPath = buildWanderPath(client);
             if (!newPath.isEmpty()) {
                 walkPath.clear();
