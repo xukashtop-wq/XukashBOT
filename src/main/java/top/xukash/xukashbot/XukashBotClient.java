@@ -13,91 +13,121 @@ import java.util.Random;
 public class XukashBotClient implements ClientModInitializer {
     private static KeyBinding menuKey;
     private static boolean enabled = false;
-    private static int ticks = 0;
-    private static int turnTicks = 0;
-    private static int jumpCooldown = 0;
-    private static int strafeTicks = 0;
-    private static int strafeDirection = 0;
     private static final Random RANDOM = new Random();
+
+    private static float targetYaw;
+    private static int directionTimer;
+    private static int jumpPulseTicks;
+    private static boolean turning;
+
+    private static final float MAX_TURN_PER_TICK = 1.15F;
+    private static final int MIN_DIRECTION_TIME = 100;
+    private static final int MAX_DIRECTION_TIME = 190;
 
     @Override
     public void onInitializeClient() {
         menuKey = KeyBindingHelper.registerKeyBinding(
             new KeyBinding("key.xukashbot.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.xukashbot.main")
         );
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.wasPressed()) client.setScreen(new BotScreen());
+
             if (!enabled || client.player == null || client.world == null || client.currentScreen != null) {
                 if (!enabled || client.player == null || client.currentScreen != null) release();
                 return;
             }
 
             var player = client.player;
-            ticks++;
-            if (jumpCooldown > 0) jumpCooldown--;
+            if (jumpPulseTicks > 0) jumpPulseTicks--;
+            client.options.jumpKey.setPressed(jumpPulseTicks > 0);
 
-            // Периодически меняет направление, чтобы персонаж не шёл по одной прямой.
-            if (++turnTicks >= 45 + RANDOM.nextInt(75)) {
-                turnTicks = 0;
-                player.setYaw(player.getYaw() + (RANDOM.nextBoolean() ? 1 : -1) * (25.0F + RANDOM.nextFloat() * 75.0F));
+            float yaw = player.getYaw();
+            if (!turning && --directionTimer <= 0) {
+                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (22.0F + RANDOM.nextFloat() * 38.0F);
+                turning = true;
+                directionTimer = MIN_DIRECTION_TIME + RANDOM.nextInt(MAX_DIRECTION_TIME - MIN_DIRECTION_TIME + 1);
             }
 
-            double radians = Math.toRadians(player.getYaw());
+            // Проверяем пространство перед игроком, не меняя направление мгновенно.
+            double radians = Math.toRadians(yaw);
             double forwardX = -Math.sin(radians);
             double forwardZ = Math.cos(radians);
-            BlockPos ahead = BlockPos.ofFloored(player.getX() + forwardX * 0.8, player.getY(), player.getZ() + forwardZ * 0.8);
-            BlockPos aboveAhead = ahead.up();
-            BlockPos floorAhead = ahead.down();
+            BlockPos feetAhead = BlockPos.ofFloored(
+                player.getX() + forwardX * 0.75, player.getY(), player.getZ() + forwardZ * 0.75
+            );
+            BlockPos headAhead = feetAhead.up();
+            BlockPos floorAhead = feetAhead.down();
 
-            boolean obstacle = !client.world.getBlockState(ahead).isAir()
-                || !client.world.getBlockState(aboveAhead).isAir();
-            boolean edge = client.world.getBlockState(floorAhead).isAir();
+            boolean wallAhead = !client.world.getBlockState(feetAhead).getCollisionShape(client.world, feetAhead).isEmpty()
+                || !client.world.getBlockState(headAhead).getCollisionShape(client.world, headAhead).isEmpty();
+            boolean safeFloor = !client.world.getBlockState(floorAhead).getCollisionShape(client.world, floorAhead).isEmpty();
 
-            // При стене или опасном крае — прыжок и поворот в сторону.
-            if ((player.horizontalCollision || obstacle) && player.isOnGround()) {
-                player.jump();
-                player.setYaw(player.getYaw() + (RANDOM.nextBoolean() ? 90.0F : -90.0F) + RANDOM.nextFloat() * 35.0F);
-                strafeTicks = 12;
-                strafeDirection = RANDOM.nextBoolean() ? 1 : -1;
-                turnTicks = 0;
-            } else if (edge) {
-                player.setYaw(player.getYaw() + (RANDOM.nextBoolean() ? 105.0F : -105.0F));
-                strafeTicks = 0;
-                turnTicks = 0;
+            if (!turning && player.isOnGround()) {
+                if (wallAhead) {
+                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (55.0F + RANDOM.nextFloat() * 25.0F);
+                    turning = true;
+                    directionTimer = MIN_DIRECTION_TIME;
+                    // Короткое нажатие обычной клавиши прыжка вместо прямого импульса.
+                    if (client.world.getBlockState(feetAhead).getCollisionShape(client.world, feetAhead).isEmpty() == false
+                        && client.world.getBlockState(headAhead).getCollisionShape(client.world, headAhead).isEmpty()) {
+                        jumpPulseTicks = 1;
+                    }
+                } else if (!safeFloor) {
+                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (65.0F + RANDOM.nextFloat() * 20.0F);
+                    turning = true;
+                    directionTimer = MIN_DIRECTION_TIME;
+                }
             }
 
-            // Самостоятельные небольшие прыжки через случайные промежутки.
-            if (player.isOnGround() && jumpCooldown == 0 && ticks % (55 + RANDOM.nextInt(50)) == 0) {
-                player.jump();
-                jumpCooldown = 35;
+            // Поворот ограничен небольшим углом за тик: без рывков и скачков камеры.
+            if (turning) {
+                float difference = wrapDegrees(targetYaw - yaw);
+                if (Math.abs(difference) <= MAX_TURN_PER_TICK) {
+                    player.setYaw(targetYaw);
+                    turning = false;
+                } else {
+                    player.setYaw(yaw + Math.copySign(MAX_TURN_PER_TICK, difference));
+                }
             }
 
             client.options.forwardKey.setPressed(true);
             client.options.backKey.setPressed(false);
-            client.options.leftKey.setPressed(strafeTicks > 0 && strafeDirection < 0);
-            client.options.rightKey.setPressed(strafeTicks > 0 && strafeDirection > 0);
-            if (strafeTicks > 0) strafeTicks--;
-            client.options.jumpKey.setPressed(false);
+            client.options.leftKey.setPressed(false);
+            client.options.rightKey.setPressed(false);
             client.options.attackKey.setPressed(false);
             client.options.useKey.setPressed(false);
         });
     }
 
-    public static boolean enabled() { return enabled; }
+    private static float wrapDegrees(float angle) {
+        angle %= 360.0F;
+        if (angle >= 180.0F) angle -= 360.0F;
+        if (angle < -180.0F) angle += 360.0F;
+        return angle;
+    }
+
+    public static boolean enabled() {
+        return enabled;
+    }
+
     public static void toggleEnabled() {
         enabled = !enabled;
         if (!enabled) release();
-        ticks = 0;
-        turnTicks = 0;
+        turning = false;
+        directionTimer = 0;
+        jumpPulseTicks = 0;
     }
 
     public static void release() {
-        MinecraftClient c = MinecraftClient.getInstance();
-        if (c.player == null) return;
-        c.options.forwardKey.setPressed(false);
-        c.options.backKey.setPressed(false);
-        c.options.leftKey.setPressed(false);
-        c.options.rightKey.setPressed(false);
-        c.options.jumpKey.setPressed(false);
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        client.options.forwardKey.setPressed(false);
+        client.options.backKey.setPressed(false);
+        client.options.leftKey.setPressed(false);
+        client.options.rightKey.setPressed(false);
+        client.options.jumpKey.setPressed(false);
+        client.options.attackKey.setPressed(false);
+        client.options.useKey.setPressed(false);
     }
 }
