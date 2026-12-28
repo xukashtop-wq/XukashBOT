@@ -98,6 +98,7 @@ public class BotScreen extends Screen {
         context.drawText(textRenderer, "Поиск руды и добыча камня", x + 28, y + 207, 0xFF34313A, false);
 
         context.fill(x + 22, y + 220, right - 22, y + 221, 0xFFE7C8CD);
+        context.drawText(textRenderer, "ШАХТЁР: " + XukashBotClient.minerStatus(), x + 22, y + 232, 0xFF8F172B, false);
         context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I",
             width / 2, y + 336, 0xFF9E2637);
 
