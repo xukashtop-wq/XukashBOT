@@ -71,7 +71,7 @@ public class XukashBotClient implements ClientModInitializer {
                     // Короткое нажатие обычной клавиши прыжка вместо прямого импульса.
                     if (client.world.getBlockState(feetAhead).getCollisionShape(client.world, feetAhead).isEmpty() == false
                         && client.world.getBlockState(headAhead).getCollisionShape(client.world, headAhead).isEmpty()) {
-                        jumpPulseTicks = 1;
+                        jumpPulseTicks = 2;
                     }
                 } else if (!safeFloor) {
                     targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (65.0F + RANDOM.nextFloat() * 20.0F);
