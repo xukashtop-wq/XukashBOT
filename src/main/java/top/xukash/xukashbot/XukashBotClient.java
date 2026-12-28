@@ -36,7 +36,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pathScanTicks;
     private static double lastX, lastZ;
 
-    private static final float MAX_TURN = 0.38F;
+    private static final float MAX_TURN = 1.15F;
     private static final String GREETING = "Всем привет, друзья! Я новичек на сервере";
 
     @Override
@@ -141,7 +141,6 @@ public class XukashBotClient implements ClientModInitializer {
                     turning = true;
                     avoidingObstacle = true;
                     avoidanceTicks = 24;
-                    pauseTicks = 4;
                     strafeTicks = 0;
                     blockedTicks = 0;
                 }
@@ -161,7 +160,6 @@ public class XukashBotClient implements ClientModInitializer {
                 turning = true;
                 avoidingObstacle = true;
                 avoidanceTicks = 30;
-                pauseTicks = 8;
                 blockedTicks = 0;
                 strafeTicks = 0;
             }
@@ -172,7 +170,6 @@ public class XukashBotClient implements ClientModInitializer {
                 targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
                 turning = true;
                 decisionTicks = 160 + RANDOM.nextInt(141);
-                if (RANDOM.nextFloat() < 0.07F) pauseTicks = 3 + RANDOM.nextInt(9);
                 if (RANDOM.nextFloat() < 0.12F) sprintTicks = 35 + RANDOM.nextInt(65);
                 if (RANDOM.nextFloat() < 0.22F) {
                     strafeLeft = RANDOM.nextBoolean();
@@ -182,10 +179,12 @@ public class XukashBotClient implements ClientModInitializer {
 
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                float turnLimit = avoidingObstacle ? 4.0F : MAX_TURN;
-                float turnFactor = avoidingObstacle ? 0.35F : 0.18F;
-                float step = Math.min(turnLimit, Math.max(avoidingObstacle ? 1.0F : 0.18F, Math.abs(difference) * turnFactor));
-                if (Math.abs(difference) <= (avoidingObstacle ? 2.0F : 0.22F)) {
+                // Keep moving while yaw eases toward the target: no stop-and-turn behavior.
+                float turnLimit = avoidingObstacle ? 1.8F : MAX_TURN;
+                float turnFactor = avoidingObstacle ? 0.14F : 0.10F;
+                float minStep = avoidingObstacle ? 0.16F : 0.08F;
+                float step = Math.min(turnLimit, Math.max(minStep, Math.abs(difference) * turnFactor));
+                if (Math.abs(difference) <= (avoidingObstacle ? 0.35F : 0.18F)) {
                     turning = false;
                     avoidingObstacle = false;
                 } else {
@@ -193,7 +192,7 @@ public class XukashBotClient implements ClientModInitializer {
                 }
             }
 
-            client.options.forwardKey.setPressed(pauseTicks == 0 && !(avoidingObstacle && turning));
+            client.options.forwardKey.setPressed(true);
             client.options.backKey.setPressed(false);
             client.options.leftKey.setPressed(strafeTicks > 0 && strafeLeft && avoidanceTicks == 0);
             client.options.rightKey.setPressed(strafeTicks > 0 && !strafeLeft && avoidanceTicks == 0);
