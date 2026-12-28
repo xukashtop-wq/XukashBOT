@@ -101,8 +101,8 @@ public class XukashBotClient implements ClientModInitializer {
                 jumpCooldown = 12;
                 blockedTicks = 0;
             }
-            if (jumpHoldTicks > 0) jumpHoldTicks--;
             client.options.jumpKey.setPressed(jumpHoldTicks > 0);
+            if (jumpHoldTicks > 0) jumpHoldTicks--;
 
             // Detect solid obstacles several blocks ahead and choose the clearer side.
             if (avoidanceTicks == 0 && !turning && obstacleInLane(client, player.getX(), player.getY(), player.getZ(), yaw)) {
