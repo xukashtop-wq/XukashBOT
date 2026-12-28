@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.block.Blocks;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
@@ -15,6 +16,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static KeyBinding menuKey;
     private static KeyBinding greetingKey;
     private static boolean enabled = false;
+    private static boolean trailFollowing = true;
+    private static boolean sprintEnabled = true;
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
@@ -120,7 +123,7 @@ public class XukashBotClient implements ClientModInitializer {
             // Scan the walkable corridor regularly. Prefer continuous ground matching
             // the surface under the player, and turn away before reaching obstacles.
             if (pathScanTicks > 0) pathScanTicks--;
-            if (pathScanTicks == 0 && !turning && avoidanceTicks == 0) {
+            if (trailFollowing && pathScanTicks == 0 && !turning && avoidanceTicks == 0) {
                 float bestOffset = 0.0F;
                 int straightScore = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw, yaw);
                 int bestScore = straightScore;
@@ -194,7 +197,7 @@ public class XukashBotClient implements ClientModInitializer {
             client.options.backKey.setPressed(false);
             client.options.leftKey.setPressed(strafeTicks > 0 && strafeLeft && avoidanceTicks == 0);
             client.options.rightKey.setPressed(strafeTicks > 0 && !strafeLeft && avoidanceTicks == 0);
-            client.options.sprintKey.setPressed(sprintTicks > 0 && player.isOnGround());
+            client.options.sprintKey.setPressed(sprintEnabled && client.options.forwardKey.isPressed());
             client.options.attackKey.setPressed(false);
             client.options.useKey.setPressed(false);
         });
@@ -207,7 +210,9 @@ public class XukashBotClient implements ClientModInitializer {
         double sideX = Math.cos(radians);
         double sideZ = Math.sin(radians);
         BlockPos currentFloor = BlockPos.ofFloored(x, y, z).down();
-        var preferredGround = client.world.getBlockState(currentFloor).getBlock();
+        var preferredGround = groundSupportPos(client, currentFloor).equals(currentFloor)
+            ? client.world.getBlockState(currentFloor).getBlock()
+            : client.world.getBlockState(groundSupportPos(client, currentFloor)).getBlock();
         int score = 0;
 
         for (double distance : new double[]{1.0, 2.0, 3.0, 4.2, 5.2}) {
@@ -218,6 +223,7 @@ public class XukashBotClient implements ClientModInitializer {
             if ((collides(client, centerFeet) && !stepUp) || collides(client, centerFeet.up())) return -100;
 
             BlockPos supportPos = stepUp ? centerFeet : centerFeet.down();
+            supportPos = groundSupportPos(client, supportPos);
             var centerFloor = client.world.getBlockState(supportPos);
             if (centerFloor.getCollisionShape(client.world, supportPos).isEmpty() || !centerFloor.getFluidState().isEmpty()) {
                 score -= 9;
@@ -237,16 +243,25 @@ public class XukashBotClient implements ClientModInitializer {
                 BlockPos sideFeet = BlockPos.ofFloored(sx, y, sz);
                 if (collides(client, sideFeet) || collides(client, sideFeet.up())) score -= 3;
                 else {
-                    var sideFloor = client.world.getBlockState(sideFeet.down());
-                    if (sideFloor.getCollisionShape(client.world, sideFeet.down()).isEmpty()) score -= 1;
+                    BlockPos sideSupport = groundSupportPos(client, sideFeet.down());
+                    var sideFloor = client.world.getBlockState(sideSupport);
+                    if (sideFloor.getCollisionShape(client.world, sideSupport).isEmpty()) score -= 1;
                 }
             }
         }
         return score;
     }
 
+    private static BlockPos groundSupportPos(MinecraftClient client, BlockPos pos) {
+        // Snow layers are a walkable surface overlay, not a step or an obstacle.
+        if (client.world.getBlockState(pos).isOf(Blocks.SNOW)) return pos.down();
+        return pos;
+    }
+
     private static boolean collides(MinecraftClient client, BlockPos pos) {
-        return !client.world.getBlockState(pos).getCollisionShape(client.world, pos).isEmpty();
+        var state = client.world.getBlockState(pos);
+        if (state.isOf(Blocks.SNOW)) return false;
+        return !state.getCollisionShape(client.world, pos).isEmpty();
     }
 
     private static float wrapDegrees(float angle) {
@@ -257,6 +272,10 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     public static boolean enabled() { return enabled; }
+    public static boolean trailFollowing() { return trailFollowing; }
+    public static boolean sprintEnabled() { return sprintEnabled; }
+    public static void toggleTrailFollowing() { trailFollowing = !trailFollowing; pathScanTicks = 0; }
+    public static void toggleSprint() { sprintEnabled = !sprintEnabled; }
 
     public static void toggleEnabled() {
         enabled = !enabled;
