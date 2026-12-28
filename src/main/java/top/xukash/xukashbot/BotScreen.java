@@ -6,8 +6,8 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 340;
-    private static final int PANEL_HEIGHT = 330;
+    private static final int PANEL_WIDTH = 356;
+    private static final int PANEL_HEIGHT = 348;
 
     public BotScreen() {
         super(Text.literal("XUKASH BOT"));
@@ -16,37 +16,36 @@ public class BotScreen extends Screen {
     @Override
     protected void init() {
         int panelWidth = Math.min(PANEL_WIDTH, width - 20);
-        int x = (width - panelWidth) / 2;
         int y = (height - PANEL_HEIGHT) / 2;
-        int buttonWidth = Math.min(250, panelWidth - 40);
-        int buttonX = width / 2 - buttonWidth / 2;
+        int buttonWidth = Math.min(276, panelWidth - 44);
+        int buttonX = (width - buttonWidth) / 2;
 
         addDrawableChild(ButtonWidget.builder(
-            Text.literal(XukashBotClient.enabled() ? "ОСТАНОВИТЬ" : "ЗАПУСТИТЬ"),
+            Text.literal(XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ БОТА" : "▶  ЗАПУСТИТЬ БОТА"),
             b -> {
                 XukashBotClient.toggleEnabled();
-                b.setMessage(Text.literal(XukashBotClient.enabled() ? "ОСТАНОВИТЬ" : "ЗАПУСТИТЬ"));
+                b.setMessage(Text.literal(XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ БОТА" : "▶  ЗАПУСТИТЬ БОТА"));
             }
-        ).dimensions(buttonX, y + 198, buttonWidth, 22).build());
+        ).dimensions(buttonX, y + 218, buttonWidth, 24).build());
 
         addDrawableChild(ButtonWidget.builder(
-            Text.literal("Тропинки: " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")),
+            Text.literal("ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")),
             b -> {
                 XukashBotClient.toggleTrailFollowing();
-                b.setMessage(Text.literal("Тропинки: " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")));
+                b.setMessage(Text.literal("ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 225, buttonWidth, 20).build());
+        ).dimensions(buttonX, y + 248, buttonWidth, 21).build());
 
         addDrawableChild(ButtonWidget.builder(
-            Text.literal("Спринт: " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")),
+            Text.literal("СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")),
             b -> {
                 XukashBotClient.toggleSprint();
-                b.setMessage(Text.literal("Спринт: " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")));
+                b.setMessage(Text.literal("СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 250, buttonWidth, 20).build());
+        ).dimensions(buttonX, y + 274, buttonWidth, 21).build());
 
-        addDrawableChild(ButtonWidget.builder(Text.literal("ЗАКРЫТЬ"), b -> close())
-            .dimensions(buttonX, y + 275, buttonWidth, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("ЗАКРЫТЬ МЕНЮ"), b -> close())
+            .dimensions(buttonX, y + 302, buttonWidth, 21).build());
     }
 
     @Override
@@ -56,25 +55,36 @@ public class BotScreen extends Screen {
         int panelWidth = Math.min(PANEL_WIDTH, width - 20);
         int x = (width - panelWidth) / 2;
         int y = (height - PANEL_HEIGHT) / 2;
+        int right = x + panelWidth;
 
-        context.fill(x, y, x + panelWidth, y + PANEL_HEIGHT, 0xEE101827);
-        context.fill(x, y, x + panelWidth, y + 3, 0xFF35C9D0);
-        context.drawCenteredTextWithShadow(textRenderer, "XUKASH BOT", width / 2, y + 16, 0xFF65E6E0);
-        context.drawCenteredTextWithShadow(textRenderer, "АВТОНОМНОЕ ПЕРЕДВИЖЕНИЕ", width / 2, y + 35, 0xFFB7C7D8);
-        context.fill(x + 20, y + 58, x + panelWidth - 20, y + 59, 0xFF34465A);
+        // Bright red + warm-white visual identity with a dark premium accent.
+        context.fill(x - 2, y - 2, right + 2, y + PANEL_HEIGHT + 2, 0xFFFF334B);
+        context.fill(x, y, right, y + PANEL_HEIGHT, 0xFFF8F5F5);
+        context.fill(x, y, right, y + 66, 0xFFB91F36);
+        context.fill(x, y + 63, right, y + 66, 0xFFFF5265);
 
-        String status = XukashBotClient.enabled() ? "СТАТУС: РАБОТАЕТ" : "СТАТУС: ОСТАНОВЛЕН";
-        int statusColor = XukashBotClient.enabled() ? 0xFF63E6A3 : 0xFFFF9B8F;
-        context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 72, statusColor);
+        context.drawText(textRenderer, "XUKASH", x + 22, y + 17, 0xFFFFFFFF, true);
+        context.drawText(textRenderer, "BOT  /  CONTROL CENTER", x + 22, y + 34, 0xFFFFDDE1, false);
+        context.fill(right - 66, y + 18, right - 22, y + 48, 0x55FFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, "XB", right - 44, y + 28, 0xFFFFFFFF);
 
-        context.drawCenteredTextWithShadow(textRenderer, "• Плавно меняет направление", width / 2, y + 96, 0xFFE2EAF2);
-        context.drawCenteredTextWithShadow(textRenderer, "• Обходит встречающиеся препятствия", width / 2, y + 113, 0xFFE2EAF2);
-        context.drawCenteredTextWithShadow(textRenderer, "• Снег проходит без прыжков", width / 2, y + 130, 0xFFE2EAF2);
-        context.drawCenteredTextWithShadow(textRenderer, "• Держится непрерывной дорожки", width / 2, y + 147, 0xFFE2EAF2);
-        context.drawCenteredTextWithShadow(textRenderer, "Спринт включён во время движения", width / 2, y + 165, 0xFF65E6E0);
-        context.drawCenteredTextWithShadow(textRenderer, "Чат-приветствие: клавиша I", width / 2, y + 181, 0xFF65E6E0);
+        context.drawText(textRenderer, "АВТОНОМНОЕ УПРАВЛЕНИЕ", x + 22, y + 82, 0xFF8F172B, true);
 
-        context.drawCenteredTextWithShadow(textRenderer, "Открыть меню: Right Shift", width / 2, y + 309, 0xFF91A4B8);
+        boolean active = XukashBotClient.enabled();
+        int pillColor = active ? 0xFFD8F5E5 : 0xFFFFE1E3;
+        int statusColor = active ? 0xFF176B43 : 0xFF9E2637;
+        context.fill(x + 22, y + 103, right - 22, y + 130, pillColor);
+        context.drawCenteredTextWithShadow(textRenderer,
+            active ? "●  СИСТЕМА АКТИВНА" : "●  СИСТЕМА ОСТАНОВЛЕНА",
+            width / 2, y + 112, statusColor);
+
+        context.drawText(textRenderer, "ВОЗМОЖНОСТИ", x + 22, y + 147, 0xFFB91F36, true);
+        context.drawText(textRenderer, "Плавные повороты прямо во время движения", x + 28, y + 166, 0xFF34313A, false);
+        context.drawText(textRenderer, "Обход препятствий и поиск прохода", x + 28, y + 182, 0xFF34313A, false);
+        context.drawText(textRenderer, "Движение по непрерывным дорожкам", x + 28, y + 198, 0xFF34313A, false);
+
+        context.fill(x + 22, y + 210, right - 22, y + 211, 0xFFE7C8CD);
+        context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I", width / 2, y + 333, 0xFF9E2637);
         super.render(context, mouseX, mouseY, delta);
     }
 
