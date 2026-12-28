@@ -38,6 +38,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static BlockPos minerCenter = null;
     private static String minerStatus = "ОЖИДАНИЕ";
     private static final int MINER_RADIUS = 12;
+    // Exact mine cuboid supplied by the user: X 36..60, Y 87..104, Z -42..-20.
+    private static final int MINE_MIN_X = 36, MINE_MAX_X = 60;
+    private static final int MINE_MIN_Y = 87, MINE_MAX_Y = 104;
+    private static final int MINE_MIN_Z = -42, MINE_MAX_Z = -20;
     private static int minerEmptyTicks = 0;
     private static int minerRegenSeconds = -1;
     private static int minerTimerScanTicks = 0;
@@ -351,7 +355,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerScanTicks--;
             return;
         }
-        minerScanTicks = 5;
+        minerScanTicks = 10;
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
             minerStatus = "ИЩУ КАМЕНЬ И РУДУ В ШАХТЕ";
@@ -429,10 +433,10 @@ public class XukashBotClient implements ClientModInitializer {
         for (double step : new double[]{0.8, 1.5, 2.3}) {
             double px = player.getX() + dx * step;
             double pz = player.getZ() + dz * step;
-            double fromMineX = px - (minerCenter.getX() + 0.5);
-            double fromMineZ = pz - (minerCenter.getZ() + 0.5);
-            if (fromMineX * fromMineX + fromMineZ * fromMineZ > (MINER_RADIUS - 1.0) * (MINER_RADIUS - 1.0)) return -100;
-            BlockPos feet = BlockPos.ofFloored(px, minerCenter.getY(), pz);
+            // Keep the miner inside the supplied rectangular mine bounds.
+            if (px < MINE_MIN_X + 0.2 || px > MINE_MAX_X + 0.8
+                || pz < MINE_MIN_Z + 0.2 || pz > MINE_MAX_Z + 0.8) return -100;
+            BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
             if (isClimbableAt(client, feet) || isClimbableAt(client, feet.up())) {
                 score += 7;
                 continue;
@@ -520,22 +524,18 @@ public class XukashBotClient implements ClientModInitializer {
 
     private static BlockPos findMinerTarget(MinecraftClient client) {
         var player = client.player;
-        if (minerCenter == null) return null;
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
 
-        // Search the whole mine volume around the warp arrival point instead of
-        // one guessed floor Y. This supports ore veins on walls and uneven levels.
-        for (int x = -MINER_RADIUS; x <= MINER_RADIUS; x++) {
-            for (int z = -MINER_RADIUS; z <= MINER_RADIUS; z++) {
-                if (x * x + z * z > MINER_RADIUS * MINER_RADIUS) continue;
-                for (int y = -5; y <= 3; y++) {
-                    BlockPos pos = minerCenter.add(x, y, z);
+        // Scan only the exact mine cuboid supplied by the user.
+        for (int x = MINE_MIN_X; x <= MINE_MAX_X; x++) {
+            for (int z = MINE_MIN_Z; z <= MINE_MAX_Z; z++) {
+                for (int y = MINE_MIN_Y; y <= MINE_MAX_Y; y++) {
+                    BlockPos pos = new BlockPos(x, y, z);
                     var state = client.world.getBlockState(pos);
                     if (!isMineableTarget(state)) continue;
 
-                    // A candidate must have at least one open face; do not mine
-                    // buried support blocks or blocks sealed inside a wall.
+                    // Only choose blocks with at least one exposed face.
                     boolean exposed =
                         client.world.getBlockState(pos.up()).getCollisionShape(client.world, pos.up()).isEmpty()
                         || client.world.getBlockState(pos.down()).getCollisionShape(client.world, pos.down()).isEmpty()
@@ -550,13 +550,12 @@ public class XukashBotClient implements ClientModInitializer {
                     double dz = pos.getZ() + 0.5 - player.getZ();
                     double horizontal = Math.hypot(dx, dz);
                     double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    if (distance < 1.5 || distance > 15.0) continue;
+                    if (distance < 1.5 || distance > 24.0) continue;
 
                     String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
                     boolean ore = id.contains("ore") || id.equals("ancient_debris");
                     double score = distance - (ore ? 4.0 : 0.0);
 
-                    // Prefer candidates that are directly visible from the player.
                     if (raycastMinerTarget(client, pos) == null) score += 1.5;
                     if (horizontal > 4.0) {
                         float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
