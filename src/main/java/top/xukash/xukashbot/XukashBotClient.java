@@ -481,7 +481,7 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
-        if (state.isAir() || state.getHardness(null, BlockPos.ORIGIN) < 0) return false;
+        if (state.isAir()) return false;
         String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
 
         // Whitelist by registry ID, not BlockTags: server resource packs and
