@@ -342,9 +342,8 @@ public class XukashBotClient implements ClientModInitializer {
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
             minerEmptyTicks++;
-            boolean regenerationFinished = minerRegenSeconds == 0;
-            boolean noTimerFallback = minerRegenSeconds < 0 && minerEmptyTicks >= 400;
-            if ((regenerationFinished || noTimerFallback) && minerWarpCooldownTicks == 0) {
+            boolean regenerationFinished = minerEmptyTicks >= 2400;
+            if (regenerationFinished && minerWarpCooldownTicks == 0) {
                 client.options.forwardKey.setPressed(false);
                 client.options.sprintKey.setPressed(false);
                 client.options.attackKey.setPressed(false);
