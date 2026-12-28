@@ -324,8 +324,8 @@ public class XukashBotClient implements ClientModInitializer {
                 float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
                 float wantedPitch = (float)-Math.toDegrees(Math.atan2(
                     minerTarget.getY() + 0.5 - player.getEyeY(), Math.max(0.001, horizontal)));
-                player.setYaw(player.getYaw() + clampTurn(wrapDegrees(wantedYaw - player.getYaw()), 5.0F));
-                player.setPitch(player.getPitch() + clampTurn(wantedPitch - player.getPitch(), 5.0F));
+                player.setYaw(player.getYaw() + clampTurn(wrapDegrees(wantedYaw - player.getYaw()), 2.4F));
+                player.setPitch(player.getPitch() + clampTurn(wantedPitch - player.getPitch(), 2.2F));
 
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
                 if (hit != null) {
@@ -358,7 +358,7 @@ public class XukashBotClient implements ClientModInitializer {
         minerScanTicks = 10;
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
-            minerStatus = "ИЩУ КАМЕНЬ И РУДУ В ШАХТЕ";
+            minerStatus = "ИЩУ РЕСУРСЫ И ПРОКЛАДЫВАЮ ПУТЬ";
             minerEmptyTicks++;
             boolean regenerationFinished = minerEmptyTicks >= 2400;
             if (regenerationFinished && minerWarpCooldownTicks == 0) {
@@ -372,7 +372,7 @@ public class XukashBotClient implements ClientModInitializer {
                 minerEmptyTicks = 0;
             }
         } else {
-            minerStatus = "ЦЕЛЬ НАЙДЕНА";
+            minerStatus = "МАРШРУТ К РЕСУРСУ";
             minerEmptyTicks = 0;
         }
     }
@@ -417,15 +417,14 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
-        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 4.5F));
-        player.setPitch(0.0F);
+        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 2.2F));
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.4F));
         client.options.forwardKey.setPressed(true);
-        client.options.sprintKey.setPressed(sprintEnabled && Math.hypot(dx, dz) > 6.0);
+        client.options.sprintKey.setPressed(sprintEnabled && Math.hypot(dx, dz) > 9.0 && bestScore > 0);
     }
 
     private static int minerPathScore(MinecraftClient client, float yaw, float desiredYaw) {
         var player = client.player;
-        if (minerCenter == null) return -100;
         double radians = Math.toRadians(yaw);
         double dx = -Math.sin(radians);
         double dz = Math.cos(radians);
@@ -433,9 +432,7 @@ public class XukashBotClient implements ClientModInitializer {
         for (double step : new double[]{0.8, 1.5, 2.3}) {
             double px = player.getX() + dx * step;
             double pz = player.getZ() + dz * step;
-            // Keep the miner inside the supplied rectangular mine bounds.
-            if (px < MINE_MIN_X + 0.2 || px > MINE_MAX_X + 0.8
-                || pz < MINE_MIN_Z + 0.2 || pz > MINE_MAX_Z + 0.8) return -100;
+            // Approach may begin outside the mine; target selection stays inside the cuboid.
             BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
             if (isClimbableAt(client, feet) || isClimbableAt(client, feet.up())) {
                 score += 7;
@@ -550,7 +547,7 @@ public class XukashBotClient implements ClientModInitializer {
                     double dz = pos.getZ() + 0.5 - player.getZ();
                     double horizontal = Math.hypot(dx, dz);
                     double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    if (distance < 1.5 || distance > 24.0) continue;
+                    if (distance < 1.5) continue;
 
                     String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
                     boolean ore = id.contains("ore") || id.equals("ancient_debris");
