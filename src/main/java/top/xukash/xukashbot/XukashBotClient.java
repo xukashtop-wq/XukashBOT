@@ -360,7 +360,7 @@ public class XukashBotClient implements ClientModInitializer {
         if (minerTarget == null) {
             minerStatus = "ИЩУ РЕСУРСЫ И ПРОКЛАДЫВАЮ ПУТЬ";
             minerEmptyTicks++;
-            boolean regenerationFinished = minerEmptyTicks >= 2400;
+            boolean regenerationFinished = minerRegenSeconds == 0 || (minerRegenSeconds < 0 && minerEmptyTicks >= 1100);
             if (regenerationFinished && minerWarpCooldownTicks == 0) {
                 client.options.forwardKey.setPressed(false);
                 client.options.sprintKey.setPressed(false);
