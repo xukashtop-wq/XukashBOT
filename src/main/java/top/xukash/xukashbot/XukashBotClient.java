@@ -118,6 +118,7 @@ public class XukashBotClient implements ClientModInitializer {
 
             boolean feetBlocked = collides(client, ahead);
             boolean headBlocked = collides(client, head);
+            boolean ladderAhead = hasClimbableInFront(client, player.getBlockPos(), yaw);
             boolean upperBlocked = collides(client, upper);
             boolean floorSafe = !client.world.getBlockState(floor).getCollisionShape(client.world, floor).isEmpty();
             boolean oneBlockStep = feetBlocked && !headBlocked && !upperBlocked && floorSafe;
@@ -129,13 +130,18 @@ public class XukashBotClient implements ClientModInitializer {
             lastZ = player.getZ();
 
             // Minimal jump tap for a one-block step.
-            if (player.isOnGround() && jumpCooldown == 0 &&
+            if (player.isOnGround() && jumpCooldown == 0 && !ladderAhead &&
                 (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked && !upperBlocked))) {
                 jumpHoldTicks = 1;
                 jumpCooldown = 12;
                 blockedTicks = 0;
             }
-            client.options.jumpKey.setPressed(jumpHoldTicks > 0);
+            if (ladderAhead || player.isClimbing()) {
+                jumpHoldTicks = 0;
+                client.options.jumpKey.setPressed(false);
+            } else {
+                client.options.jumpKey.setPressed(jumpHoldTicks > 0);
+            }
             if (jumpHoldTicks > 0) jumpHoldTicks--;
 
             // Scan the walkable corridor regularly. Prefer continuous ground matching
@@ -230,7 +236,6 @@ public class XukashBotClient implements ClientModInitializer {
         client.options.backKey.setPressed(false);
         client.options.leftKey.setPressed(false);
         client.options.rightKey.setPressed(false);
-        client.options.jumpKey.setPressed(false);
         client.options.useKey.setPressed(false);
 
         if (minerWarpTicks > 0) {
@@ -258,6 +263,15 @@ public class XukashBotClient implements ClientModInitializer {
             return;
         }
         player.getInventory().selectedSlot = pickaxeSlot;
+
+        boolean climbingAhead = hasClimbableInFront(client, player.getBlockPos(), player.getYaw());
+        if (climbingAhead || player.isClimbing()) {
+            client.options.forwardKey.setPressed(true);
+            client.options.sprintKey.setPressed(false);
+            client.options.jumpKey.setPressed(false);
+            client.options.attackKey.setPressed(false);
+            return;
+        }
 
         if (minerTarget != null) {
             var state = client.world.getBlockState(minerTarget);
@@ -361,6 +375,10 @@ public class XukashBotClient implements ClientModInitializer {
             double fromMineZ = pz - (minerCenter.getZ() + 0.5);
             if (fromMineX * fromMineX + fromMineZ * fromMineZ > (MINER_RADIUS - 1.0) * (MINER_RADIUS - 1.0)) return -100;
             BlockPos feet = BlockPos.ofFloored(px, minerCenter.getY(), pz);
+            if (isClimbableAt(client, feet) || isClimbableAt(client, feet.up())) {
+                score += 7;
+                continue;
+            }
             if (collides(client, feet) || collides(client, feet.up())) return -100;
             BlockPos support = groundSupportPos(client, feet.down());
             var floor = client.world.getBlockState(support);
@@ -483,7 +501,12 @@ public class XukashBotClient implements ClientModInitializer {
             double px = x + dx * distance;
             double pz = z + dz * distance;
             BlockPos centerFeet = BlockPos.ofFloored(px, y, pz);
-            boolean stepUp = collides(client, centerFeet) && !collides(client, centerFeet.up()) && !collides(client, centerFeet.up(2));
+            boolean climbable = isClimbableAt(client, centerFeet) || isClimbableAt(client, centerFeet.up());
+            boolean stepUp = collides(client, centerFeet) && !climbable && !collides(client, centerFeet.up()) && !collides(client, centerFeet.up(2));
+            if (climbable) {
+                score += 8;
+                continue;
+            }
             if ((collides(client, centerFeet) && !stepUp) || collides(client, centerFeet.up())) return -100;
 
             BlockPos supportPos = stepUp ? centerFeet : centerFeet.down();
@@ -514,6 +537,29 @@ public class XukashBotClient implements ClientModInitializer {
             }
         }
         return score;
+    }
+
+
+    private static boolean hasClimbableInFront(MinecraftClient client, BlockPos origin, float yaw) {
+        double radians = Math.toRadians(yaw);
+        int dx = (int)Math.round(-Math.sin(radians));
+        int dz = (int)Math.round(Math.cos(radians));
+        if (dx == 0 && dz == 0) return false;
+        for (int forward = 1; forward <= 2; forward++) {
+            BlockPos base = origin.add(dx * forward, 0, dz * forward);
+            for (int dy = -1; dy <= 2; dy++) {
+                if (isClimbableAt(client, base.up(dy))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isClimbableAt(MinecraftClient client, BlockPos pos) {
+        var state = client.world.getBlockState(pos);
+        return state.isIn(BlockTags.CLIMBABLE)
+            || state.isOf(Blocks.LADDER)
+            || state.isOf(Blocks.VINE)
+            || state.isOf(Blocks.SCAFFOLDING);
     }
 
     private static BlockPos groundSupportPos(MinecraftClient client, BlockPos pos) {
