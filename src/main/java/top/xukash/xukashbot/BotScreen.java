@@ -3,6 +3,7 @@ package top.xukash.xukashbot;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.PressableWidget;
+import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
@@ -116,6 +117,11 @@ public class BotScreen extends Screen {
         @Override
         public void onPress() {
             action.run();
+        }
+
+        @Override
+        protected void appendClickableNarrations(NarrationMessageBuilder builder) {
+            appendDefaultNarrations(builder);
         }
 
         @Override
