@@ -71,33 +71,33 @@ public class BotScreen extends Screen {
         int y = (height - PANEL_HEIGHT) / 2;
         int right = x + panelWidth;
 
-        // Crisp red / warm-white control panel. Buttons are custom-drawn below.
-        context.fill(x - 2, y - 2, right + 2, y + PANEL_HEIGHT + 2, 0xFFFF334B);
-        context.fill(x, y, right, y + PANEL_HEIGHT, 0xFFF8F5F5);
-        context.fill(x, y, right, y + 70, 0xFFB91F36);
-        context.fill(x, y + 67, right, y + 70, 0xFFFF5265);
+        // Dark graphite + electric cyan + amber mining-control theme.
+        context.fill(x - 2, y - 2, right + 2, y + PANEL_HEIGHT + 2, 0xFF18D7D0);
+        context.fill(x, y, right, y + PANEL_HEIGHT, 0xFF171D29);
+        context.fill(x, y, right, y + 70, 0xFF202C3D);
+        context.fill(x, y + 67, right, y + 70, 0xFF20D9D2);
 
-        context.drawText(textRenderer, "XUKASH", x + 22, y + 17, 0xFFFFFFFF, true);
-        context.drawText(textRenderer, "BOT  /  CONTROL CENTER", x + 22, y + 36, 0xFFFFDDE1, false);
-        context.fill(right - 66, y + 18, right - 22, y + 50, 0x55FFFFFF);
+        context.drawText(textRenderer, "XUKASH", x + 22, y + 17, 0xFFEAFBFF, true);
+        context.drawText(textRenderer, "BOT  /  CONTROL CENTER", x + 22, y + 36, 0xFF9EF8F2, false);
+        context.fill(right - 66, y + 18, right - 22, y + 50, 0x5538E8DF);
         context.drawCenteredTextWithShadow(textRenderer, "XB", right - 44, y + 29, 0xFFFFFFFF);
 
-        context.drawText(textRenderer, "АВТОНОМНОЕ УПРАВЛЕНИЕ", x + 22, y + 88, 0xFF8F172B, true);
+        context.drawText(textRenderer, "АВТОНОМНОЕ УПРАВЛЕНИЕ", x + 22, y + 88, 0xFF20CFC7, true);
 
         boolean active = XukashBotClient.enabled() || XukashBotClient.minerEnabled();
-        int pillColor = active ? 0xFFD8F5E5 : 0xFFFFE1E3;
-        int statusColor = active ? 0xFF176B43 : 0xFF9E2637;
+        int pillColor = active ? 0xFF153F43 : 0xFF273344;
+        int statusColor = active ? 0xFF7AF0D8 : 0xFFFFC56B;
         context.fill(x + 22, y + 110, right - 22, y + 138, pillColor);
         String status = XukashBotClient.minerEnabled() ? "●  ШАХТЁР РАБОТАЕТ"
             : XukashBotClient.enabled() ? "●  БОТ РАБОТАЕТ" : "●  СИСТЕМА ОСТАНОВЛЕНА";
         context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 120, statusColor);
 
         context.drawText(textRenderer, "ВОЗМОЖНОСТИ", x + 22, y + 155, 0xFFB91F36, true);
-        context.drawText(textRenderer, "Плавные повороты и спринт", x + 28, y + 175, 0xFF34313A, false);
+        context.drawText(textRenderer, "Плавные повороты и спринт", x + 28, y + 175, 0xFFD6E2F0, false);
         context.drawText(textRenderer, "Обход препятствий и движение по тропинкам", x + 28, y + 191, 0xFF34313A, false);
         context.drawText(textRenderer, "Поиск руды и добыча камня", x + 28, y + 207, 0xFF34313A, false);
 
-        context.fill(x + 22, y + 220, right - 22, y + 221, 0xFFE7C8CD);
+        context.fill(x + 22, y + 220, right - 22, y + 221, 0xFF34495D);
         context.drawText(textRenderer, "ШАХТЁР: " + XukashBotClient.minerStatus(), x + 22, y + 232, 0xFF8F172B, false);
         context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I",
             width / 2, y + 336, 0xFF9E2637);
@@ -129,9 +129,9 @@ public class BotScreen extends Screen {
         protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
             boolean hovered = isHovered();
             int fill = primary
-                ? (hovered ? 0xFFD62B43 : 0xFFB91F36)
-                : (hovered ? 0xFFFFE2E6 : 0xFFFFFFFF);
-            int border = primary ? 0xFFFF7180 : 0xFFCC3349;
+                ? (hovered ? 0xFF176F79 : 0xFFB91F36)
+                : (hovered ? 0xFF2D4357 : 0xFFFFFFFF);
+            int border = primary ? 0xFF76FFF4 : 0xFF20CFC7;
             int text = primary || hovered ? 0xFFFFFFFF : 0xFF9E2637;
 
             context.fill(getX(), getY(), getX() + width, getY() + height, border);
