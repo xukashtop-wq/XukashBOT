@@ -7,6 +7,14 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.block.Blocks;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.item.PickaxeItem;
+import net.minecraft.util.Hand;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
@@ -18,6 +26,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean enabled = false;
     private static boolean trailFollowing = true;
     private static boolean sprintEnabled = true;
+    private static boolean minerEnabled = false;
+    private static int minerWarpTicks = 0;
+    private static int minerScanTicks = 0;
+    private static BlockPos minerTarget = null;
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
@@ -62,6 +74,10 @@ public class XukashBotClient implements ClientModInitializer {
             }
 
             var player = client.player;
+            if (minerEnabled) {
+                tickMiner(client);
+                return;
+            }
             float yaw = player.getYaw();
 
             if (jumpCooldown > 0) jumpCooldown--;
@@ -202,6 +218,144 @@ public class XukashBotClient implements ClientModInitializer {
         });
     }
 
+
+    private static void tickMiner(MinecraftClient client) {
+        var player = client.player;
+        if (player == null || client.world == null || client.interactionManager == null) {
+            release();
+            return;
+        }
+
+        // Miner mode takes exclusive control: stop wandering and sprinting.
+        client.options.forwardKey.setPressed(false);
+        client.options.backKey.setPressed(false);
+        client.options.leftKey.setPressed(false);
+        client.options.rightKey.setPressed(false);
+        client.options.jumpKey.setPressed(false);
+        client.options.sprintKey.setPressed(false);
+        client.options.useKey.setPressed(false);
+
+        if (minerWarpTicks > 0) {
+            minerWarpTicks--;
+            client.options.attackKey.setPressed(false);
+            return;
+        }
+
+        int pickaxeSlot = findPickaxeSlot(player);
+        if (pickaxeSlot < 0) {
+            client.options.attackKey.setPressed(false);
+            minerTarget = null;
+            return;
+        }
+        player.getInventory().selectedSlot = pickaxeSlot;
+
+        if (minerTarget != null) {
+            var state = client.world.getBlockState(minerTarget);
+            if (state.isAir() || !isMineableTarget(state)) {
+                minerTarget = null;
+                client.options.attackKey.setPressed(false);
+            } else {
+                Vec3d center = Vec3d.ofCenter(minerTarget);
+                Vec3d eye = player.getEyePos();
+                Vec3d delta = center.subtract(eye);
+                double distance = delta.length();
+                if (distance > 4.8) {
+                    minerTarget = null;
+                    client.options.attackKey.setPressed(false);
+                } else {
+                    float targetYaw = (float)(Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+                    float targetPitch = (float)-Math.toDegrees(Math.atan2(delta.y, Math.sqrt(delta.x * delta.x + delta.z * delta.z)));
+                    player.setYaw(player.getYaw() + Math.max(-7.0F, Math.min(7.0F, wrapDegrees(targetYaw - player.getYaw()))));
+                    player.setPitch(player.getPitch() + Math.max(-6.0F, Math.min(6.0F, targetPitch - player.getPitch())));
+                    BlockHitResult hit = (BlockHitResult) client.world.raycast(new net.minecraft.world.RaycastContext(
+                        eye, center, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+                        net.minecraft.world.RaycastContext.FluidHandling.NONE, player));
+                    if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(minerTarget)) {
+                        client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
+                        player.swingHand(Hand.MAIN_HAND);
+                        client.options.attackKey.setPressed(true);
+                    } else {
+                        client.options.attackKey.setPressed(false);
+                    }
+                    return;
+                }
+            }
+        }
+
+        client.options.attackKey.setPressed(false);
+        if (minerScanTicks > 0) {
+            minerScanTicks--;
+            return;
+        }
+        minerScanTicks = 8;
+        minerTarget = findMinerTarget(client);
+    }
+
+    private static int findPickaxeSlot(net.minecraft.entity.player.PlayerEntity player) {
+        for (int i = 0; i < 9; i++) {
+            if (player.getInventory().getStack(i).getItem() instanceof PickaxeItem) return i;
+        }
+        return -1;
+    }
+
+    private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
+        if (state.isAir() || state.getHardness(null, BlockPos.ORIGIN) < 0.0F) return false;
+        return state.isIn(BlockTags.PICKAXE_MINEABLE);
+    }
+
+    private static BlockPos findMinerTarget(MinecraftClient client) {
+        var player = client.player;
+        BlockPos origin = player.getBlockPos();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        Vec3d eye = player.getEyePos();
+
+        for (int x = -4; x <= 4; x++) {
+            for (int y = -2; y <= 2; y++) {
+                for (int z = -4; z <= 4; z++) {
+                    BlockPos pos = origin.add(x, y, z);
+                    var state = client.world.getBlockState(pos);
+                    if (!isMineableTarget(state)) continue;
+                    Vec3d center = Vec3d.ofCenter(pos);
+                    double distance = eye.distanceTo(center);
+                    if (distance > 4.8) continue;
+                    BlockHitResult hit = (BlockHitResult) client.world.raycast(new net.minecraft.world.RaycastContext(
+                        eye, center, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+                        net.minecraft.world.RaycastContext.FluidHandling.NONE, player));
+                    if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) continue;
+
+                    String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+                    boolean ore = id.contains("ore") || id.contains("ancient_debris");
+                    // Prefer visible ores, but deliberately include stone and other pickaxe-mineable blocks.
+                    double score = distance - (ore ? 2.0 : 0.0);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = pos.toImmutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    public static boolean minerEnabled() { return minerEnabled; }
+
+    public static void toggleMiner() {
+        minerEnabled = !minerEnabled;
+        minerTarget = null;
+        minerScanTicks = 0;
+        release();
+        if (minerEnabled) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && client.player.networkHandler != null) {
+                client.player.networkHandler.sendChatCommand("warp mine");
+                minerWarpTicks = 80;
+            }
+        } else {
+            minerWarpTicks = 0;
+        }
+    }
+
     private static int scoreDirection(MinecraftClient client, double x, double y, double z, float candidateYaw, float currentYaw) {
         double radians = Math.toRadians(candidateYaw);
         double dx = -Math.sin(radians);
@@ -278,6 +432,7 @@ public class XukashBotClient implements ClientModInitializer {
 
     public static void toggleEnabled() {
         enabled = !enabled;
+        if (enabled) { minerEnabled = false; minerTarget = null; }
         if (!enabled) release();
         turning = false;
         avoidingObstacle = false;
