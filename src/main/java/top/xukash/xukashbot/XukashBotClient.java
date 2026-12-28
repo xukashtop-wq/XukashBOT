@@ -179,9 +179,15 @@ public class XukashBotClient implements ClientModInitializer {
 
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                float step = Math.min(MAX_TURN, Math.max(0.18F, Math.abs(difference) * 0.18F));
-                if (Math.abs(difference) <= 0.22F) turning = false;
-                else player.setYaw(yaw + Math.copySign(step, difference));
+                float turnLimit = avoidingObstacle ? 4.0F : MAX_TURN;
+                float turnFactor = avoidingObstacle ? 0.35F : 0.18F;
+                float step = Math.min(turnLimit, Math.max(avoidingObstacle ? 1.0F : 0.18F, Math.abs(difference) * turnFactor));
+                if (Math.abs(difference) <= (avoidingObstacle ? 2.0F : 0.22F)) {
+                    turning = false;
+                    avoidingObstacle = false;
+                } else {
+                    player.setYaw(yaw + Math.copySign(step, difference));
+                }
             }
 
             client.options.forwardKey.setPressed(pauseTicks == 0 && !(avoidingObstacle && turning));
