@@ -23,6 +23,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static int sprintTicks;
     private static int blockedTicks;
     private static int avoidanceTicks;
+    private static int strafeTicks;
+    private static boolean strafeLeft;
     private static float returnYaw;
     private static boolean turning;
     private static double lastX, lastZ;
@@ -50,6 +52,27 @@ public class XukashBotClient implements ClientModInitializer {
             if (pauseTicks > 0) pauseTicks--;
             if (sprintTicks > 0) sprintTicks--;
             if (avoidanceTicks > 0) avoidanceTicks--;
+            if (strafeTicks > 0) strafeTicks--;
+
+            // Water safety: start swimming upward well before the air meter is empty.
+            // Jump is held while submerged so vanilla swimming continuously moves toward the surface.
+            boolean inWater = player.isTouchingWater();
+            boolean needsAir = inWater && (player.isSubmergedInWater() || player.getAir() < 280);
+            if (needsAir) {
+                client.options.forwardKey.setPressed(true);
+                client.options.backKey.setPressed(false);
+                client.options.leftKey.setPressed(false);
+                client.options.rightKey.setPressed(false);
+                client.options.jumpKey.setPressed(true);
+                client.options.sprintKey.setPressed(true);
+                client.options.attackKey.setPressed(false);
+                client.options.useKey.setPressed(false);
+                turning = false;
+                strafeTicks = 0;
+                jumpHoldTicks = 0;
+                blockedTicks = 0;
+                return;
+            }
 
             double radians = Math.toRadians(yaw);
             double forwardX = -Math.sin(radians);
@@ -71,53 +94,56 @@ public class XukashBotClient implements ClientModInitializer {
             lastX = player.getX();
             lastZ = player.getZ();
 
-            // A short tap is enough: hold jump for one client tick, not a long repeated press.
+            // Minimal jump tap for a one-block step.
             if (player.isOnGround() && jumpCooldown == 0 &&
                 (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked && !upperBlocked))) {
-                jumpHoldTicks = 2;
+                jumpHoldTicks = 1;
                 jumpCooldown = 12;
                 blockedTicks = 0;
             }
             if (jumpHoldTicks > 0) jumpHoldTicks--;
             client.options.jumpKey.setPressed(jumpHoldTicks > 0);
 
-            // Look ahead up to seven blocks. Start steering before reaching a wall.
+            // Detect solid obstacles several blocks ahead and choose the clearer side.
             if (avoidanceTicks == 0 && !turning && obstacleInLane(client, player.getX(), player.getY(), player.getZ(), yaw)) {
                 float leftYaw = yaw - 52.0F;
                 float rightYaw = yaw + 52.0F;
                 int leftScore = laneObstructionScore(client, player.getX(), player.getY(), player.getZ(), leftYaw);
                 int rightScore = laneObstructionScore(client, player.getX(), player.getY(), player.getZ(), rightYaw);
-                float side = leftScore <= rightScore ? -52.0F : 52.0F;
                 returnYaw = yaw;
-                targetYaw = yaw + side;
+                targetYaw = yaw + (leftScore <= rightScore ? -52.0F : 52.0F);
                 turning = true;
                 avoidanceTicks = 95;
-                decisionTicks = 500;
+                decisionTicks = 260;
+                strafeTicks = 0;
             }
 
-            // If movement is still blocked at close range, choose a wider escape angle.
             if (blockedTicks >= 24 && avoidanceTicks == 0 && !turning) {
                 returnYaw = yaw;
                 targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * 68.0F;
                 turning = true;
                 avoidanceTicks = 110;
                 blockedTicks = 0;
+                strafeTicks = 0;
             }
 
-            // After passing the obstacle, gently return to the original travel heading.
             if (avoidanceTicks == 1 && !turning) {
                 targetYaw = returnYaw;
                 turning = true;
             }
 
-            // Very infrequent tiny course corrections; keep long straight stretches.
+            // Shorter, varied travel legs: gentle heading changes every 8–15 seconds.
             if (!turning && avoidanceTicks == 0 && --decisionTicks <= 0) {
-                float angle = 4.0F + RANDOM.nextFloat() * 8.0F;
+                float angle = 12.0F + RANDOM.nextFloat() * 16.0F;
                 targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
                 turning = true;
-                decisionTicks = 500 + RANDOM.nextInt(401);
-                if (RANDOM.nextFloat() < 0.035F) pauseTicks = 2 + RANDOM.nextInt(4);
-                if (RANDOM.nextFloat() < 0.08F) sprintTicks = 45 + RANDOM.nextInt(65);
+                decisionTicks = 160 + RANDOM.nextInt(141);
+                if (RANDOM.nextFloat() < 0.07F) pauseTicks = 3 + RANDOM.nextInt(9);
+                if (RANDOM.nextFloat() < 0.12F) sprintTicks = 35 + RANDOM.nextInt(65);
+                if (RANDOM.nextFloat() < 0.22F) {
+                    strafeLeft = RANDOM.nextBoolean();
+                    strafeTicks = 18 + RANDOM.nextInt(28);
+                }
             }
 
             if (turning) {
@@ -129,8 +155,8 @@ public class XukashBotClient implements ClientModInitializer {
 
             client.options.forwardKey.setPressed(pauseTicks == 0);
             client.options.backKey.setPressed(false);
-            client.options.leftKey.setPressed(false);
-            client.options.rightKey.setPressed(false);
+            client.options.leftKey.setPressed(strafeTicks > 0 && strafeLeft && avoidanceTicks == 0);
+            client.options.rightKey.setPressed(strafeTicks > 0 && !strafeLeft && avoidanceTicks == 0);
             client.options.sprintKey.setPressed(sprintTicks > 0 && player.isOnGround());
             client.options.attackKey.setPressed(false);
             client.options.useKey.setPressed(false);
@@ -185,6 +211,7 @@ public class XukashBotClient implements ClientModInitializer {
         sprintTicks = 0;
         blockedTicks = 0;
         avoidanceTicks = 0;
+        strafeTicks = 0;
         lastX = lastZ = 0;
     }
 
