@@ -21,6 +21,12 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
 import java.util.Random;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,6 +72,11 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean avoidingObstacle;
     private static int pathScanTicks;
     private static double lastX, lastZ;
+    private static final List<BlockPos> walkPath = new ArrayList<>();
+    private static int walkPathIndex = 0;
+    private static int walkRepathTicks = 0;
+    private static int walkStuckTicks = 0;
+    private static int walkJumpTicks = 0;
 
     private static final float MAX_TURN = 1.15F;
     private static final String GREETING = "! Всем привет, я новичок на сервере";
@@ -97,152 +108,200 @@ public class XukashBotClient implements ClientModInitializer {
                 tickMiner(client);
                 return;
             }
-            float yaw = player.getYaw();
-
-            if (jumpCooldown > 0) jumpCooldown--;
-            if (pauseTicks > 0) pauseTicks--;
-            if (sprintTicks > 0) sprintTicks--;
-            if (avoidanceTicks > 0) avoidanceTicks--;
-            if (strafeTicks > 0) strafeTicks--;
-
-            // Water safety: start swimming upward well before the air meter is empty.
-            // Jump is held while submerged so vanilla swimming continuously moves toward the surface.
-            boolean inWater = player.isTouchingWater();
-            boolean needsAir = inWater && (player.isSubmergedInWater() || player.getAir() < 280);
-            if (needsAir) {
-                client.options.forwardKey.setPressed(true);
-                client.options.backKey.setPressed(false);
-                client.options.leftKey.setPressed(false);
-                client.options.rightKey.setPressed(false);
-                client.options.jumpKey.setPressed(true);
-                client.options.sprintKey.setPressed(true);
-                client.options.attackKey.setPressed(false);
-                client.options.useKey.setPressed(false);
-                turning = false;
-                strafeTicks = 0;
-                jumpHoldTicks = 0;
-                blockedTicks = 0;
-                return;
-            }
-
-            double radians = Math.toRadians(yaw);
-            double forwardX = -Math.sin(radians);
-            double forwardZ = Math.cos(radians);
-            BlockPos ahead = BlockPos.ofFloored(player.getX() + forwardX * 0.62, player.getY(), player.getZ() + forwardZ * 0.62);
-            BlockPos head = ahead.up();
-            BlockPos upper = head.up();
-            BlockPos floor = ahead.down();
-
-            boolean feetBlocked = collides(client, ahead);
-            boolean headBlocked = collides(client, head);
-            boolean ladderAhead = hasClimbableInFront(client, player.getBlockPos(), yaw);
-            boolean upperBlocked = collides(client, upper);
-            boolean floorSafe = !client.world.getBlockState(floor).getCollisionShape(client.world, floor).isEmpty();
-            boolean oneBlockStep = feetBlocked && !headBlocked && !upperBlocked && floorSafe;
-
-            double moved = Math.hypot(player.getX() - lastX, player.getZ() - lastZ);
-            if (moved < 0.012 && player.isOnGround()) blockedTicks++;
-            else blockedTicks = 0;
-            lastX = player.getX();
-            lastZ = player.getZ();
-
-            // Minimal jump tap for a one-block step.
-            if (player.isOnGround() && jumpCooldown == 0 && !ladderAhead &&
-                (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked && !upperBlocked))) {
-                jumpHoldTicks = 1;
-                jumpCooldown = 12;
-                blockedTicks = 0;
-            }
-            if (ladderAhead || player.isClimbing()) {
-                jumpHoldTicks = 0;
-                client.options.jumpKey.setPressed(false);
-            } else {
-                client.options.jumpKey.setPressed(jumpHoldTicks > 0);
-            }
-            if (jumpHoldTicks > 0) jumpHoldTicks--;
-
-            // Scan the walkable corridor regularly. Prefer continuous ground matching
-            // the surface under the player, and turn away before reaching obstacles.
-            if (pathScanTicks > 0) pathScanTicks--;
-            if (trailFollowing && pathScanTicks == 0 && !turning && avoidanceTicks == 0) {
-                float bestOffset = 0.0F;
-                int straightScore = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw, yaw);
-                int bestScore = straightScore;
-                for (float offset : new float[]{-90, -70, -50, -35, -22, -12, 12, 22, 35, 50, 70, 90}) {
-                    int score = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw + offset, yaw)
-                        - (int)(Math.abs(offset) * 0.10F);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestOffset = offset;
-                    }
-                }
-                pathScanTicks = 5;
-                if (bestOffset != 0.0F && (straightScore < 12 || bestScore >= straightScore + 5)) {
-                    targetYaw = yaw + bestOffset;
-                    turning = true;
-                    avoidingObstacle = true;
-                    avoidanceTicks = 24;
-                    strafeTicks = 0;
-                    blockedTicks = 0;
-                }
-            }
-
-            if (blockedTicks >= 12 && !turning && avoidanceTicks == 0) {
-                float bestOffset = 90.0F;
-                int bestScore = Integer.MIN_VALUE;
-                for (float offset : new float[]{-110, -90, -70, 70, 90, 110, 150, -150}) {
-                    int score = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw + offset, yaw);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestOffset = offset;
-                    }
-                }
-                targetYaw = yaw + bestOffset;
-                turning = true;
-                avoidingObstacle = true;
-                avoidanceTicks = 30;
-                blockedTicks = 0;
-                strafeTicks = 0;
-            }
-
-            // Shorter, varied travel legs: gentle heading changes every 8–15 seconds.
-            if (!turning && avoidanceTicks == 0 && --decisionTicks <= 0) {
-                float angle = 12.0F + RANDOM.nextFloat() * 16.0F;
-                targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
-                turning = true;
-                decisionTicks = 160 + RANDOM.nextInt(141);
-                if (RANDOM.nextFloat() < 0.12F) sprintTicks = 35 + RANDOM.nextInt(65);
-                if (RANDOM.nextFloat() < 0.22F) {
-                    strafeLeft = RANDOM.nextBoolean();
-                    strafeTicks = 18 + RANDOM.nextInt(28);
-                }
-            }
-
-            if (turning) {
-                float difference = wrapDegrees(targetYaw - yaw);
-                // Keep moving while yaw eases toward the target: no stop-and-turn behavior.
-                float turnLimit = avoidingObstacle ? 1.8F : MAX_TURN;
-                float turnFactor = avoidingObstacle ? 0.14F : 0.10F;
-                float minStep = avoidingObstacle ? 0.16F : 0.08F;
-                float step = Math.min(turnLimit, Math.max(minStep, Math.abs(difference) * turnFactor));
-                if (Math.abs(difference) <= (avoidingObstacle ? 0.35F : 0.18F)) {
-                    turning = false;
-                    avoidingObstacle = false;
-                } else {
-                    player.setYaw(yaw + Math.copySign(step, difference));
-                }
-            }
-
-            client.options.forwardKey.setPressed(true);
-            client.options.backKey.setPressed(false);
-            client.options.leftKey.setPressed(strafeTicks > 0 && strafeLeft && avoidanceTicks == 0);
-            client.options.rightKey.setPressed(strafeTicks > 0 && !strafeLeft && avoidanceTicks == 0);
-            client.options.sprintKey.setPressed(sprintEnabled && client.options.forwardKey.isPressed());
-            client.options.attackKey.setPressed(false);
-            client.options.useKey.setPressed(false);
+            tickAutonomousWalker(client);
+            return;
         });
     }
 
+
+
+    /**
+     * Local grid path planner for the autonomous walking mode.
+     * It chooses a reachable waypoint, then follows it with gradual yaw changes.
+     * The planner treats snow as a walkable overlay, rejects hazards and unsupported
+     * ground, and permits one-block steps and climbable blocks.
+     */
+    private static void tickAutonomousWalker(MinecraftClient client) {
+        var player = client.player;
+        if (player == null || client.world == null) { release(); return; }
+
+        if (walkRepathTicks > 0) walkRepathTicks--;
+        if (walkJumpTicks > 0) walkJumpTicks--;
+
+        double moved = Math.hypot(player.getX() - lastX, player.getZ() - lastZ);
+        if (moved < 0.008 && player.isOnGround()) walkStuckTicks++;
+        else walkStuckTicks = 0;
+        lastX = player.getX();
+        lastZ = player.getZ();
+
+        if (walkPath.isEmpty() || walkPathIndex >= walkPath.size()
+                || walkStuckTicks >= 8 || walkRepathTicks == 0) {
+            List<BlockPos> newPath = buildWanderPath(client);
+            if (!newPath.isEmpty()) {
+                walkPath.clear();
+                walkPath.addAll(newPath);
+                walkPathIndex = 0;
+                walkStuckTicks = 0;
+                walkRepathTicks = 35;
+            } else {
+                client.options.forwardKey.setPressed(false);
+                client.options.sprintKey.setPressed(false);
+                client.options.jumpKey.setPressed(false);
+                client.options.leftKey.setPressed(false);
+                client.options.rightKey.setPressed(false);
+                walkRepathTicks = 8;
+                return;
+            }
+        }
+
+        BlockPos feet = player.getBlockPos();
+        while (walkPathIndex < walkPath.size()) {
+            BlockPos waypoint = walkPath.get(walkPathIndex);
+            double wx = waypoint.getX() + 0.5;
+            double wz = waypoint.getZ() + 0.5;
+            if (Math.hypot(wx - player.getX(), wz - player.getZ()) < 0.42
+                    && Math.abs(waypoint.getY() - feet.getY()) <= 1) {
+                walkPathIndex++;
+            } else break;
+        }
+        if (walkPathIndex >= walkPath.size()) {
+            walkPath.clear();
+            client.options.forwardKey.setPressed(false);
+            client.options.sprintKey.setPressed(false);
+            return;
+        }
+
+        BlockPos next = walkPath.get(walkPathIndex);
+        double dx = next.getX() + 0.5 - player.getX();
+        double dz = next.getZ() + 0.5 - player.getZ();
+        float desiredYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+        float yawError = wrapDegrees(desiredYaw - player.getYaw());
+
+        // Ease the camera toward the next waypoint. If a turn is sharp, rotate first
+        // instead of pushing the player sideways into the corner.
+        float maxTurn = walkStuckTicks > 0 ? 2.2F : 1.45F;
+        player.setYaw(player.getYaw() + clampTurn(yawError, maxTurn));
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.45F));
+
+        boolean climbing = player.isClimbing()
+                || isClimbableAt(client, feet)
+                || isClimbableAt(client, feet.up())
+                || isClimbableAt(client, next)
+                || isClimbableAt(client, next.up());
+
+        boolean stepUp = next.getY() > feet.getY() && player.isOnGround();
+        if (stepUp && walkJumpTicks == 0 && Math.abs(yawError) < 28.0F) {
+            walkJumpTicks = 1;
+        }
+
+        boolean facingRoute = Math.abs(yawError) < 72.0F;
+        client.options.forwardKey.setPressed(facingRoute || climbing);
+        client.options.backKey.setPressed(false);
+        client.options.leftKey.setPressed(false);
+        client.options.rightKey.setPressed(false);
+        client.options.jumpKey.setPressed(climbing ? false : walkJumpTicks > 0);
+        client.options.sprintKey.setPressed(sprintEnabled && facingRoute
+                && !stepUp && !climbing && Math.abs(yawError) < 24.0F
+                && walkPathIndex + 2 < walkPath.size());
+        client.options.attackKey.setPressed(false);
+        client.options.useKey.setPressed(false);
+    }
+
+    private static List<BlockPos> buildWanderPath(MinecraftClient client) {
+        BlockPos start = client.player.getBlockPos().toImmutable();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Map<BlockPos, BlockPos> parent = new HashMap<>();
+        List<BlockPos> goals = new ArrayList<>();
+        queue.add(start);
+        parent.put(start, start);
+
+        while (!queue.isEmpty() && parent.size() < 1500) {
+            BlockPos current = queue.removeFirst();
+            int distX = current.getX() - start.getX();
+            int distZ = current.getZ() - start.getZ();
+            double horizontalDistance = Math.hypot(distX, distZ);
+            if (horizontalDistance >= 6.0 && horizontalDistance <= 11.0) {
+                goals.add(current);
+            }
+
+            for (int[] dir : WALK_DIRECTIONS) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    BlockPos next = current.add(dir[0], dy, dir[1]).toImmutable();
+                    if (parent.containsKey(next)) continue;
+                    if (Math.abs(next.getX() - start.getX()) > 13
+                            || Math.abs(next.getZ() - start.getZ()) > 13
+                            || Math.abs(next.getY() - start.getY()) > 4) continue;
+                    if (!canWalkBetween(client, current, next, dir[0], dir[1])) continue;
+                    parent.put(next, current);
+                    queue.addLast(next);
+                }
+            }
+
+            // Vertical ladder segments are valid route nodes even without floor support.
+            if (isClimbableAt(client, current) || isClimbableAt(client, current.up())) {
+                for (int dy : new int[]{1, -1}) {
+                    BlockPos next = current.up(dy).toImmutable();
+                    if (!parent.containsKey(next) && Math.abs(next.getY() - start.getY()) <= 4
+                            && isClearBodySpace(client, next)) {
+                        parent.put(next, current);
+                        queue.addLast(next);
+                    }
+                }
+            }
+        }
+
+        if (goals.isEmpty()) return Collections.emptyList();
+        BlockPos goal = goals.get(RANDOM.nextInt(goals.size()));
+        List<BlockPos> path = new ArrayList<>();
+        BlockPos cursor = goal;
+        while (!cursor.equals(start) && path.size() < 100) {
+            path.add(cursor);
+            cursor = parent.get(cursor);
+            if (cursor == null) return Collections.emptyList();
+        }
+        Collections.reverse(path);
+        return path;
+    }
+
+    private static final int[][] WALK_DIRECTIONS = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+        {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+    };
+
+    private static boolean canWalkBetween(MinecraftClient client, BlockPos from, BlockPos to, int dx, int dz) {
+        int dy = to.getY() - from.getY();
+        if (Math.abs(dy) > 1) return false;
+        if (!isWalkableFeet(client, to)) {
+            boolean ladder = isClimbableAt(client, from) || isClimbableAt(client, from.up())
+                    || isClimbableAt(client, to) || isClimbableAt(client, to.up());
+            if (!ladder || !isClearBodySpace(client, to)) return false;
+        }
+        if (dx != 0 && dz != 0) {
+            BlockPos sideA = from.add(dx, dy, 0);
+            BlockPos sideB = from.add(0, dy, dz);
+            if (!isWalkableFeet(client, sideA) || !isWalkableFeet(client, sideB)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isWalkableFeet(MinecraftClient client, BlockPos feet) {
+        if (!isClearBodySpace(client, feet)) return false;
+        BlockPos supportPos = groundSupportPos(client, feet.down());
+        var support = client.world.getBlockState(supportPos);
+        if (support.getCollisionShape(client.world, supportPos).isEmpty()) {
+            return isClimbableAt(client, feet) || isClimbableAt(client, feet.up());
+        }
+        if (!support.getFluidState().isEmpty()) return false;
+        var block = support.getBlock();
+        return block != Blocks.CACTUS && block != Blocks.MAGMA_BLOCK
+                && block != Blocks.CAMPFIRE && block != Blocks.SOUL_CAMPFIRE
+                && block != Blocks.FIRE && block != Blocks.SOUL_FIRE
+                && block != Blocks.SWEET_BERRY_BUSH && block != Blocks.POWDER_SNOW;
+    }
+
+    private static boolean isClearBodySpace(MinecraftClient client, BlockPos feet) {
+        return !collides(client, feet) && !collides(client, feet.up());
+    }
 
     private static void tickMiner(MinecraftClient client) {
         var player = client.player;
