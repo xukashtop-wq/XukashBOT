@@ -7,7 +7,7 @@ import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
     private static final int PANEL_WIDTH = 340;
-    private static final int PANEL_HEIGHT = 230;
+    private static final int PANEL_HEIGHT = 250;
 
     public BotScreen() {
         super(Text.literal("XUKASH BOT"));
@@ -27,10 +27,10 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleEnabled();
                 b.setMessage(Text.literal(XukashBotClient.enabled() ? "ОСТАНОВИТЬ" : "ЗАПУСТИТЬ"));
             }
-        ).dimensions(buttonX, y + 150, buttonWidth, 22).build());
+        ).dimensions(buttonX, y + 170, buttonWidth, 22).build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("ЗАКРЫТЬ"), b -> close())
-            .dimensions(buttonX, y + 179, buttonWidth, 20).build());
+            .dimensions(buttonX, y + 199, buttonWidth, 20).build());
     }
 
     @Override
@@ -54,8 +54,10 @@ public class BotScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, "• Плавно меняет направление", width / 2, y + 96, 0xFFE2EAF2);
         context.drawCenteredTextWithShadow(textRenderer, "• Обходит встречающиеся препятствия", width / 2, y + 113, 0xFFE2EAF2);
         context.drawCenteredTextWithShadow(textRenderer, "• Прыгает только при необходимости", width / 2, y + 130, 0xFFE2EAF2);
+        context.drawCenteredTextWithShadow(textRenderer, "• Держится проходимой дорожки", width / 2, y + 147, 0xFFE2EAF2);
+        context.drawCenteredTextWithShadow(textRenderer, "Чат-приветствие: клавиша I", width / 2, y + 162, 0xFF65E6E0);
 
-        context.drawCenteredTextWithShadow(textRenderer, "Открыть меню: Right Shift", width / 2, y + 211, 0xFF91A4B8);
+        context.drawCenteredTextWithShadow(textRenderer, "Открыть меню: Right Shift", width / 2, y + 231, 0xFF91A4B8);
         super.render(context, mouseX, mouseY, delta);
     }
 
