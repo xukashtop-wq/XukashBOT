@@ -35,6 +35,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int minerScanTicks = 0;
     private static BlockPos minerTarget = null;
     private static BlockPos minerCenter = null;
+    private static String minerStatus = "ОЖИДАНИЕ";
     private static final int MINER_RADIUS = 12;
     private static int minerEmptyTicks = 0;
     private static int minerRegenSeconds = -1;
@@ -274,6 +275,7 @@ public class XukashBotClient implements ClientModInitializer {
 
         int pickaxeSlot = findPickaxeSlot(player);
         if (pickaxeSlot < 0) {
+            minerStatus = "НЕТ КИРКИ В ПАНЕЛИ";
             client.options.forwardKey.setPressed(false);
             client.options.sprintKey.setPressed(false);
             client.options.attackKey.setPressed(false);
@@ -284,6 +286,7 @@ public class XukashBotClient implements ClientModInitializer {
 
         boolean climbingAhead = hasClimbableInFront(client, player.getBlockPos(), player.getYaw());
         if (climbingAhead || player.isClimbing()) {
+            minerStatus = "ПОДЪЁМ";
             client.options.forwardKey.setPressed(true);
             client.options.sprintKey.setPressed(false);
             client.options.jumpKey.setPressed(false);
@@ -304,6 +307,7 @@ public class XukashBotClient implements ClientModInitializer {
                 double horizontal = Math.hypot(dx, dz);
                 double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(minerTarget));
                 if (distance > 4.25 || horizontal > 3.85) {
+                    minerStatus = "ИДУ К БЛОКУ " + Registries.BLOCK.getId(state.getBlock()).getPath();
                     client.options.attackKey.setPressed(false);
                     steerMinerToward(client, minerTarget);
                     return;
@@ -319,6 +323,7 @@ public class XukashBotClient implements ClientModInitializer {
 
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
                 if (hit != null) {
+                    minerStatus = "ДОБЫВАЮ " + Registries.BLOCK.getId(state.getBlock()).getPath();
                     client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
                     player.swingHand(Hand.MAIN_HAND);
                     client.options.attackKey.setPressed(true);
@@ -341,6 +346,7 @@ public class XukashBotClient implements ClientModInitializer {
         minerScanTicks = 5;
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
+            minerStatus = "ИЩУ КАМЕНЬ И РУДУ В ШАХТЕ";
             minerEmptyTicks++;
             boolean regenerationFinished = minerEmptyTicks >= 2400;
             if (regenerationFinished && minerWarpCooldownTicks == 0) {
@@ -354,9 +360,12 @@ public class XukashBotClient implements ClientModInitializer {
                 minerEmptyTicks = 0;
             }
         } else {
+            minerStatus = "ЦЕЛЬ НАЙДЕНА";
             minerEmptyTicks = 0;
         }
     }
+
+    public static String minerStatus() { return minerStatus; }
 
     private static float clampTurn(float value, float max) {
         return Math.max(-max, Math.min(max, value));
