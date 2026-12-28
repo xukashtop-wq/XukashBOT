@@ -34,6 +34,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int minerWarpTicks = 0;
     private static int minerScanTicks = 0;
     private static BlockPos minerTarget = null;
+    private static BlockPos minerBreakingTarget = null;
     private static BlockPos minerCenter = null;
     private static String minerStatus = "ОЖИДАНИЕ";
     private static final int MINER_RADIUS = 12;
@@ -324,10 +325,16 @@ public class XukashBotClient implements ClientModInitializer {
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
                 if (hit != null) {
                     minerStatus = "ДОБЫВАЮ " + Registries.BLOCK.getId(state.getBlock()).getPath();
+                    if (!minerTarget.equals(minerBreakingTarget)) {
+                        stopMinerBreaking(client);
+                        client.interactionManager.attackBlock(minerTarget, hit.getSide());
+                        minerBreakingTarget = minerTarget.toImmutable();
+                    }
                     client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
                     player.swingHand(Hand.MAIN_HAND);
-                    client.options.attackKey.setPressed(true);
+                    client.options.attackKey.setPressed(false);
                 } else {
+                    stopMinerBreaking(client);
                     client.options.attackKey.setPressed(false);
                     minerTarget = null;
                     minerScanTicks = 2;
@@ -366,6 +373,13 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     public static String minerStatus() { return minerStatus; }
+
+    private static void stopMinerBreaking(MinecraftClient client) {
+        if (client.interactionManager != null && minerBreakingTarget != null) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        minerBreakingTarget = null;
+    }
 
     private static float clampTurn(float value, float max) {
         return Math.max(-max, Math.min(max, value));
@@ -562,6 +576,7 @@ public class XukashBotClient implements ClientModInitializer {
     public static void toggleMiner() {
         minerEnabled = !minerEnabled;
         minerTarget = null;
+        stopMinerBreaking(MinecraftClient.getInstance());
         minerCenter = null;
         minerScanTicks = 0;
         minerEmptyTicks = 0;
