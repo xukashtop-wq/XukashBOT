@@ -25,7 +25,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean turning;
     private static double lastX, lastZ;
 
-    private static final float MAX_TURN = 0.72F;
+    private static final float MAX_TURN = 0.38F;
 
     @Override
     public void onInitializeClient() {
@@ -68,9 +68,8 @@ public class XukashBotClient implements ClientModInitializer {
             lastX = player.getX();
             lastZ = player.getZ();
 
-            // Keep the jump key held long enough for vanilla input processing to register it.
-            // Retry after a short cooldown rather than waiting several seconds at a wall.
-            if (player.isOnGround() && jumpCooldown == 0 && (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked))) {
+            if (player.isOnGround() && jumpCooldown == 0 &&
+                (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked && !upperBlocked))) {
                 jumpHoldTicks = 9;
                 jumpCooldown = 18;
                 blockedTicks = 0;
@@ -78,29 +77,28 @@ public class XukashBotClient implements ClientModInitializer {
             if (jumpHoldTicks > 0) jumpHoldTicks--;
             client.options.jumpKey.setPressed(jumpHoldTicks > 0);
 
-            // If repeated attempts cannot clear the obstacle, smoothly choose another route.
-            if (blockedTicks >= 24 && !turning) {
-                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (48.0F + RANDOM.nextFloat() * 38.0F);
+            // Turn only when genuinely blocked; preserve the current route otherwise.
+            if (blockedTicks >= 28 && !turning) {
+                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (32.0F + RANDOM.nextFloat() * 18.0F);
                 turning = true;
-                decisionTicks = 55;
+                decisionTicks = 600;
                 blockedTicks = 0;
             }
 
+            // Very infrequent, tiny heading corrections. Long forward stretches are the default.
             if (!turning && --decisionTicks <= 0) {
-                float angle = RANDOM.nextFloat() < 0.72F
-                    ? 9.0F + RANDOM.nextFloat() * 20.0F
-                    : 22.0F + RANDOM.nextFloat() * 32.0F;
+                float angle = 4.0F + RANDOM.nextFloat() * 8.0F;
                 targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
                 turning = true;
-                decisionTicks = 115 + RANDOM.nextInt(105);
-                if (RANDOM.nextFloat() < 0.12F) pauseTicks = 3 + RANDOM.nextInt(6);
-                if (RANDOM.nextFloat() < 0.18F) sprintTicks = 30 + RANDOM.nextInt(55);
+                decisionTicks = 500 + RANDOM.nextInt(401); // about 25–45 seconds
+                if (RANDOM.nextFloat() < 0.035F) pauseTicks = 2 + RANDOM.nextInt(4);
+                if (RANDOM.nextFloat() < 0.08F) sprintTicks = 45 + RANDOM.nextInt(65);
             }
 
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                float step = Math.min(MAX_TURN, Math.max(0.08F, Math.abs(difference) * 0.10F));
-                if (Math.abs(difference) <= 0.30F) turning = false;
+                float step = Math.min(MAX_TURN, Math.max(0.06F, Math.abs(difference) * 0.075F));
+                if (Math.abs(difference) <= 0.22F) turning = false;
                 else player.setYaw(yaw + Math.copySign(step, difference));
             }
 
