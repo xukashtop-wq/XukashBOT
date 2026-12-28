@@ -12,6 +12,7 @@ import java.util.Random;
 
 public class XukashBotClient implements ClientModInitializer {
     private static KeyBinding menuKey;
+    private static KeyBinding greetingKey;
     private static boolean enabled = false;
     private static final Random RANDOM = new Random();
 
@@ -27,18 +28,29 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean strafeLeft;
     private static float returnYaw;
     private static boolean turning;
+    private static boolean avoidingObstacle;
+    private static int pathScanTicks;
     private static double lastX, lastZ;
 
-    private static final float MAX_TURN = 1.35F;
+    private static final float MAX_TURN = 0.38F;
+    private static final String GREETING = "Всем привет, друзья! Я новичек на сервере";
 
     @Override
     public void onInitializeClient() {
         menuKey = KeyBindingHelper.registerKeyBinding(
             new KeyBinding("key.xukashbot.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.xukashbot.main")
         );
+        greetingKey = KeyBindingHelper.registerKeyBinding(
+            new KeyBinding("key.xukashbot.greeting", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_I, "category.xukashbot.main")
+        );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.wasPressed()) client.setScreen(new BotScreen());
+            while (greetingKey.wasPressed()) {
+                if (client.player != null && client.world != null && client.currentScreen == null) {
+                    client.player.networkHandler.sendChatMessage(GREETING);
+                }
+            }
 
             if (!enabled || client.player == null || client.world == null || client.currentScreen != null) {
                 if (!enabled || client.player == null || client.currentScreen != null) release();
@@ -104,32 +116,50 @@ public class XukashBotClient implements ClientModInitializer {
             client.options.jumpKey.setPressed(jumpHoldTicks > 0);
             if (jumpHoldTicks > 0) jumpHoldTicks--;
 
-            // Detect solid obstacles several blocks ahead and choose the clearer side.
-            if (avoidanceTicks == 0 && !turning && obstacleInLane(client, player.getX(), player.getY(), player.getZ(), yaw)) {
-                float leftYaw = yaw - 52.0F;
-                float rightYaw = yaw + 52.0F;
-                int leftScore = laneObstructionScore(client, player.getX(), player.getY(), player.getZ(), leftYaw);
-                int rightScore = laneObstructionScore(client, player.getX(), player.getY(), player.getZ(), rightYaw);
-                returnYaw = yaw;
-                targetYaw = yaw + (leftScore <= rightScore ? -52.0F : 52.0F);
-                turning = true;
-                avoidanceTicks = 95;
-                decisionTicks = 260;
-                strafeTicks = 0;
+            // Scan the walkable corridor regularly. Prefer continuous ground matching
+            // the surface under the player, and turn away before reaching obstacles.
+            if (pathScanTicks > 0) pathScanTicks--;
+            if (pathScanTicks == 0 && !turning && avoidanceTicks == 0) {
+                float bestOffset = 0.0F;
+                int straightScore = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw, yaw);
+                int bestScore = straightScore;
+                for (float offset : new float[]{-90, -70, -50, -35, -22, -12, 12, 22, 35, 50, 70, 90}) {
+                    int score = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw + offset, yaw)
+                        - (int)(Math.abs(offset) * 0.10F);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestOffset = offset;
+                    }
+                }
+                pathScanTicks = 5;
+                if (bestOffset != 0.0F && (straightScore < 12 || bestScore >= straightScore + 5)) {
+                    targetYaw = yaw + bestOffset;
+                    turning = true;
+                    avoidingObstacle = true;
+                    avoidanceTicks = 24;
+                    pauseTicks = 4;
+                    strafeTicks = 0;
+                    blockedTicks = 0;
+                }
             }
 
-            if (blockedTicks >= 24 && avoidanceTicks == 0 && !turning) {
-                returnYaw = yaw;
-                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * 68.0F;
+            if (blockedTicks >= 12 && !turning && avoidanceTicks == 0) {
+                float bestOffset = 90.0F;
+                int bestScore = Integer.MIN_VALUE;
+                for (float offset : new float[]{-110, -90, -70, 70, 90, 110, 150, -150}) {
+                    int score = scoreDirection(client, player.getX(), player.getY(), player.getZ(), yaw + offset, yaw);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestOffset = offset;
+                    }
+                }
+                targetYaw = yaw + bestOffset;
                 turning = true;
-                avoidanceTicks = 110;
+                avoidingObstacle = true;
+                avoidanceTicks = 30;
+                pauseTicks = 8;
                 blockedTicks = 0;
                 strafeTicks = 0;
-            }
-
-            if (avoidanceTicks == 1 && !turning) {
-                targetYaw = returnYaw;
-                turning = true;
             }
 
             // Shorter, varied travel legs: gentle heading changes every 8–15 seconds.
@@ -153,7 +183,7 @@ public class XukashBotClient implements ClientModInitializer {
                 else player.setYaw(yaw + Math.copySign(step, difference));
             }
 
-            client.options.forwardKey.setPressed(pauseTicks == 0);
+            client.options.forwardKey.setPressed(pauseTicks == 0 && !(avoidingObstacle && turning));
             client.options.backKey.setPressed(false);
             client.options.leftKey.setPressed(strafeTicks > 0 && strafeLeft && avoidanceTicks == 0);
             client.options.rightKey.setPressed(strafeTicks > 0 && !strafeLeft && avoidanceTicks == 0);
@@ -163,38 +193,40 @@ public class XukashBotClient implements ClientModInitializer {
         });
     }
 
-    private static boolean obstacleInLane(MinecraftClient client, double x, double y, double z, float yaw) {
-        double radians = Math.toRadians(yaw);
+    private static int scoreDirection(MinecraftClient client, double x, double y, double z, float candidateYaw, float currentYaw) {
+        double radians = Math.toRadians(candidateYaw);
         double dx = -Math.sin(radians);
         double dz = Math.cos(radians);
-        // Check the full player-width corridor at 4–5 blocks ahead, not just its center.
-        for (double distance : new double[]{4.0, 4.75, 5.5}) {
-            for (double side : new double[]{-0.38, 0.0, 0.38}) {
-                BlockPos feet = BlockPos.ofFloored(
-                    x + dx * distance + Math.cos(radians) * side,
-                    y,
-                    z + dz * distance + Math.sin(radians) * side
-                );
-                if (collides(client, feet) && collides(client, feet.up())) return true;
-            }
-        }
-        return false;
-    }
-
-    private static int laneObstructionScore(MinecraftClient client, double x, double y, double z, float yaw) {
-        double radians = Math.toRadians(yaw);
-        double dx = -Math.sin(radians);
-        double dz = Math.cos(radians);
+        double sideX = Math.cos(radians);
+        double sideZ = Math.sin(radians);
+        BlockPos currentFloor = BlockPos.ofFloored(x, y - 0.05, z).down();
+        var preferredGround = client.world.getBlockState(currentFloor).getBlock();
         int score = 0;
-        for (double distance : new double[]{2.0, 3.5, 5.0}) {
-            for (double side : new double[]{-0.38, 0.0, 0.38}) {
-                BlockPos feet = BlockPos.ofFloored(
-                    x + dx * distance + Math.cos(radians) * side,
-                    y,
-                    z + dz * distance + Math.sin(radians) * side
-                );
-                if (collides(client, feet)) score += 2;
-                if (collides(client, feet.up())) score += 3;
+
+        for (double distance : new double[]{1.0, 2.0, 3.0, 4.2, 5.2}) {
+            double px = x + dx * distance;
+            double pz = z + dz * distance;
+            BlockPos centerFeet = BlockPos.ofFloored(px, y, pz);
+            if (collides(client, centerFeet) || collides(client, centerFeet.up())) return -100;
+
+            var centerFloor = client.world.getBlockState(centerFeet.down());
+            if (centerFloor.getCollisionShape(client.world, centerFeet.down()).isEmpty()
+                || !centerFloor.getFluidState().isEmpty()) {
+                score -= 9;
+            } else {
+                score += 5;
+                if (centerFloor.getBlock() == preferredGround) score += 3;
+            }
+
+            for (double side : new double[]{-0.28, 0.28}) {
+                double sx = px + sideX * side;
+                double sz = pz + sideZ * side;
+                BlockPos sideFeet = BlockPos.ofFloored(sx, y, sz);
+                if (collides(client, sideFeet) || collides(client, sideFeet.up())) score -= 3;
+                else {
+                    var sideFloor = client.world.getBlockState(sideFeet.down());
+                    if (sideFloor.getCollisionShape(client.world, sideFeet.down()).isEmpty()) score -= 1;
+                }
             }
         }
         return score;
@@ -217,6 +249,8 @@ public class XukashBotClient implements ClientModInitializer {
         enabled = !enabled;
         if (!enabled) release();
         turning = false;
+        avoidingObstacle = false;
+        pathScanTicks = 0;
         decisionTicks = 0;
         jumpHoldTicks = 0;
         jumpCooldown = 0;
