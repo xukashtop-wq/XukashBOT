@@ -17,15 +17,15 @@ public class XukashBotClient implements ClientModInitializer {
 
     private static float targetYaw;
     private static int decisionTicks;
-    private static int jumpTicks;
+    private static int jumpHoldTicks;
+    private static int jumpCooldown;
     private static int pauseTicks;
     private static int sprintTicks;
+    private static int blockedTicks;
     private static boolean turning;
-    private static boolean sprinting;
+    private static double lastX, lastZ;
 
     private static final float MAX_TURN = 0.72F;
-    private static final int MIN_DECISION = 100;
-    private static final int MAX_DECISION = 200;
 
     @Override
     public void onInitializeClient() {
@@ -44,70 +44,78 @@ public class XukashBotClient implements ClientModInitializer {
             var player = client.player;
             float yaw = player.getYaw();
 
-            if (jumpTicks > 0) jumpTicks--;
-            client.options.jumpKey.setPressed(jumpTicks > 0);
-
+            if (jumpCooldown > 0) jumpCooldown--;
             if (pauseTicks > 0) pauseTicks--;
             if (sprintTicks > 0) sprintTicks--;
-            sprinting = sprintTicks > 0 && player.isOnGround();
-            client.options.sprintKey.setPressed(sprinting);
-
-            // Slightly vary walking rhythm instead of holding every movement key constantly.
-            if (pauseTicks == 0 && RANDOM.nextInt(900) == 0) pauseTicks = 3 + RANDOM.nextInt(8);
 
             double radians = Math.toRadians(yaw);
             double forwardX = -Math.sin(radians);
             double forwardZ = Math.cos(radians);
-            BlockPos ahead = BlockPos.ofFloored(player.getX() + forwardX * 0.72, player.getY(), player.getZ() + forwardZ * 0.72);
+            BlockPos ahead = BlockPos.ofFloored(player.getX() + forwardX * 0.62, player.getY(), player.getZ() + forwardZ * 0.62);
             BlockPos head = ahead.up();
+            BlockPos upper = head.up();
             BlockPos floor = ahead.down();
 
-            boolean feetBlocked = !client.world.getBlockState(ahead).getCollisionShape(client.world, ahead).isEmpty();
-            boolean headBlocked = !client.world.getBlockState(head).getCollisionShape(client.world, head).isEmpty();
-            boolean noFloor = client.world.getBlockState(floor).getCollisionShape(client.world, floor).isEmpty();
+            boolean feetBlocked = collides(client, ahead);
+            boolean headBlocked = collides(client, head);
+            boolean upperBlocked = collides(client, upper);
+            boolean floorSafe = !client.world.getBlockState(floor).getCollisionShape(client.world, floor).isEmpty();
+            boolean oneBlockStep = feetBlocked && !headBlocked && !upperBlocked && floorSafe;
 
-            if (player.isOnGround() && (feetBlocked || noFloor) && !turning) {
-                if (feetBlocked && !headBlocked && RANDOM.nextFloat() < 0.58F) {
-                    // A short, ordinary jump key press for a one-block step.
-                    jumpTicks = 3;
-                } else {
-                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (38.0F + RANDOM.nextFloat() * 48.0F);
-                    turning = true;
-                    decisionTicks = 35 + RANDOM.nextInt(35);
-                }
+            double moved = Math.hypot(player.getX() - lastX, player.getZ() - lastZ);
+            if (moved < 0.012 && player.isOnGround()) blockedTicks++;
+            else blockedTicks = 0;
+            lastX = player.getX();
+            lastZ = player.getZ();
+
+            // Keep the jump key held long enough for vanilla input processing to register it.
+            // Retry after a short cooldown rather than waiting several seconds at a wall.
+            if (player.isOnGround() && jumpCooldown == 0 && (oneBlockStep || (blockedTicks >= 5 && feetBlocked && !headBlocked))) {
+                jumpHoldTicks = 9;
+                jumpCooldown = 18;
+                blockedTicks = 0;
+            }
+            if (jumpHoldTicks > 0) jumpHoldTicks--;
+            client.options.jumpKey.setPressed(jumpHoldTicks > 0);
+
+            // If repeated attempts cannot clear the obstacle, smoothly choose another route.
+            if (blockedTicks >= 24 && !turning) {
+                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (48.0F + RANDOM.nextFloat() * 38.0F);
+                turning = true;
+                decisionTicks = 55;
+                blockedTicks = 0;
             }
 
-            // Long, calm stretches of walking with occasional small route corrections.
             if (!turning && --decisionTicks <= 0) {
-                float angle = RANDOM.nextFloat() < 0.68F
-                    ? 12.0F + RANDOM.nextFloat() * 25.0F
-                    : 28.0F + RANDOM.nextFloat() * 42.0F;
+                float angle = RANDOM.nextFloat() < 0.72F
+                    ? 9.0F + RANDOM.nextFloat() * 20.0F
+                    : 22.0F + RANDOM.nextFloat() * 32.0F;
                 targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
                 turning = true;
-                decisionTicks = MIN_DECISION + RANDOM.nextInt(MAX_DECISION - MIN_DECISION + 1);
-                if (RANDOM.nextFloat() < 0.16F) pauseTicks = 4 + RANDOM.nextInt(9);
-                if (RANDOM.nextFloat() < 0.22F) sprintTicks = 25 + RANDOM.nextInt(55);
+                decisionTicks = 115 + RANDOM.nextInt(105);
+                if (RANDOM.nextFloat() < 0.12F) pauseTicks = 3 + RANDOM.nextInt(6);
+                if (RANDOM.nextFloat() < 0.18F) sprintTicks = 30 + RANDOM.nextInt(55);
             }
 
-            // Ease into and out of turns; cap angular velocity to avoid camera snaps.
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                float step = Math.min(MAX_TURN, Math.max(0.10F, Math.abs(difference) * 0.12F));
-                if (Math.abs(difference) <= 0.35F) {
-                    turning = false;
-                } else {
-                    player.setYaw(yaw + Math.copySign(step, difference));
-                }
+                float step = Math.min(MAX_TURN, Math.max(0.08F, Math.abs(difference) * 0.10F));
+                if (Math.abs(difference) <= 0.30F) turning = false;
+                else player.setYaw(yaw + Math.copySign(step, difference));
             }
 
-            boolean moving = pauseTicks == 0;
-            client.options.forwardKey.setPressed(moving);
+            client.options.forwardKey.setPressed(pauseTicks == 0);
             client.options.backKey.setPressed(false);
             client.options.leftKey.setPressed(false);
             client.options.rightKey.setPressed(false);
+            client.options.sprintKey.setPressed(sprintTicks > 0 && player.isOnGround());
             client.options.attackKey.setPressed(false);
             client.options.useKey.setPressed(false);
         });
+    }
+
+    private static boolean collides(MinecraftClient client, BlockPos pos) {
+        return !client.world.getBlockState(pos).getCollisionShape(client.world, pos).isEmpty();
     }
 
     private static float wrapDegrees(float angle) {
@@ -124,9 +132,12 @@ public class XukashBotClient implements ClientModInitializer {
         if (!enabled) release();
         turning = false;
         decisionTicks = 0;
-        jumpTicks = 0;
+        jumpHoldTicks = 0;
+        jumpCooldown = 0;
         pauseTicks = 0;
         sprintTicks = 0;
+        blockedTicks = 0;
+        lastX = lastZ = 0;
     }
 
     public static void release() {
