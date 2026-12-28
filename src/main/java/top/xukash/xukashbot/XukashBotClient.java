@@ -16,13 +16,16 @@ public class XukashBotClient implements ClientModInitializer {
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
-    private static int directionTimer;
-    private static int jumpPulseTicks;
+    private static int decisionTicks;
+    private static int jumpTicks;
+    private static int pauseTicks;
+    private static int sprintTicks;
     private static boolean turning;
+    private static boolean sprinting;
 
-    private static final float MAX_TURN_PER_TICK = 1.15F;
-    private static final int MIN_DIRECTION_TIME = 100;
-    private static final int MAX_DIRECTION_TIME = 190;
+    private static final float MAX_TURN = 0.72F;
+    private static final int MIN_DECISION = 100;
+    private static final int MAX_DECISION = 200;
 
     @Override
     public void onInitializeClient() {
@@ -39,59 +42,66 @@ public class XukashBotClient implements ClientModInitializer {
             }
 
             var player = client.player;
-            if (jumpPulseTicks > 0) jumpPulseTicks--;
-            client.options.jumpKey.setPressed(jumpPulseTicks > 0);
-
             float yaw = player.getYaw();
-            if (!turning && --directionTimer <= 0) {
-                targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (22.0F + RANDOM.nextFloat() * 38.0F);
-                turning = true;
-                directionTimer = MIN_DIRECTION_TIME + RANDOM.nextInt(MAX_DIRECTION_TIME - MIN_DIRECTION_TIME + 1);
-            }
 
-            // Проверяем пространство перед игроком, не меняя направление мгновенно.
+            if (jumpTicks > 0) jumpTicks--;
+            client.options.jumpKey.setPressed(jumpTicks > 0);
+
+            if (pauseTicks > 0) pauseTicks--;
+            if (sprintTicks > 0) sprintTicks--;
+            sprinting = sprintTicks > 0 && player.isOnGround();
+            client.options.sprintKey.setPressed(sprinting);
+
+            // Slightly vary walking rhythm instead of holding every movement key constantly.
+            if (pauseTicks == 0 && RANDOM.nextInt(900) == 0) pauseTicks = 3 + RANDOM.nextInt(8);
+
             double radians = Math.toRadians(yaw);
             double forwardX = -Math.sin(radians);
             double forwardZ = Math.cos(radians);
-            BlockPos feetAhead = BlockPos.ofFloored(
-                player.getX() + forwardX * 0.75, player.getY(), player.getZ() + forwardZ * 0.75
-            );
-            BlockPos headAhead = feetAhead.up();
-            BlockPos floorAhead = feetAhead.down();
+            BlockPos ahead = BlockPos.ofFloored(player.getX() + forwardX * 0.72, player.getY(), player.getZ() + forwardZ * 0.72);
+            BlockPos head = ahead.up();
+            BlockPos floor = ahead.down();
 
-            boolean wallAhead = !client.world.getBlockState(feetAhead).getCollisionShape(client.world, feetAhead).isEmpty()
-                || !client.world.getBlockState(headAhead).getCollisionShape(client.world, headAhead).isEmpty();
-            boolean safeFloor = !client.world.getBlockState(floorAhead).getCollisionShape(client.world, floorAhead).isEmpty();
+            boolean feetBlocked = !client.world.getBlockState(ahead).getCollisionShape(client.world, ahead).isEmpty();
+            boolean headBlocked = !client.world.getBlockState(head).getCollisionShape(client.world, head).isEmpty();
+            boolean noFloor = client.world.getBlockState(floor).getCollisionShape(client.world, floor).isEmpty();
 
-            if (!turning && player.isOnGround()) {
-                if (wallAhead) {
-                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (55.0F + RANDOM.nextFloat() * 25.0F);
+            if (player.isOnGround() && (feetBlocked || noFloor) && !turning) {
+                if (feetBlocked && !headBlocked && RANDOM.nextFloat() < 0.58F) {
+                    // A short, ordinary jump key press for a one-block step.
+                    jumpTicks = 3;
+                } else {
+                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (38.0F + RANDOM.nextFloat() * 48.0F);
                     turning = true;
-                    directionTimer = MIN_DIRECTION_TIME;
-                    // Короткое нажатие обычной клавиши прыжка вместо прямого импульса.
-                    if (client.world.getBlockState(feetAhead).getCollisionShape(client.world, feetAhead).isEmpty() == false
-                        && client.world.getBlockState(headAhead).getCollisionShape(client.world, headAhead).isEmpty()) {
-                        jumpPulseTicks = 2;
-                    }
-                } else if (!safeFloor) {
-                    targetYaw = yaw + (RANDOM.nextBoolean() ? 1 : -1) * (65.0F + RANDOM.nextFloat() * 20.0F);
-                    turning = true;
-                    directionTimer = MIN_DIRECTION_TIME;
+                    decisionTicks = 35 + RANDOM.nextInt(35);
                 }
             }
 
-            // Поворот ограничен небольшим углом за тик: без рывков и скачков камеры.
+            // Long, calm stretches of walking with occasional small route corrections.
+            if (!turning && --decisionTicks <= 0) {
+                float angle = RANDOM.nextFloat() < 0.68F
+                    ? 12.0F + RANDOM.nextFloat() * 25.0F
+                    : 28.0F + RANDOM.nextFloat() * 42.0F;
+                targetYaw = yaw + (RANDOM.nextBoolean() ? angle : -angle);
+                turning = true;
+                decisionTicks = MIN_DECISION + RANDOM.nextInt(MAX_DECISION - MIN_DECISION + 1);
+                if (RANDOM.nextFloat() < 0.16F) pauseTicks = 4 + RANDOM.nextInt(9);
+                if (RANDOM.nextFloat() < 0.22F) sprintTicks = 25 + RANDOM.nextInt(55);
+            }
+
+            // Ease into and out of turns; cap angular velocity to avoid camera snaps.
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                if (Math.abs(difference) <= MAX_TURN_PER_TICK) {
-                    player.setYaw(targetYaw);
+                float step = Math.min(MAX_TURN, Math.max(0.10F, Math.abs(difference) * 0.12F));
+                if (Math.abs(difference) <= 0.35F) {
                     turning = false;
                 } else {
-                    player.setYaw(yaw + Math.copySign(MAX_TURN_PER_TICK, difference));
+                    player.setYaw(yaw + Math.copySign(step, difference));
                 }
             }
 
-            client.options.forwardKey.setPressed(true);
+            boolean moving = pauseTicks == 0;
+            client.options.forwardKey.setPressed(moving);
             client.options.backKey.setPressed(false);
             client.options.leftKey.setPressed(false);
             client.options.rightKey.setPressed(false);
@@ -107,16 +117,16 @@ public class XukashBotClient implements ClientModInitializer {
         return angle;
     }
 
-    public static boolean enabled() {
-        return enabled;
-    }
+    public static boolean enabled() { return enabled; }
 
     public static void toggleEnabled() {
         enabled = !enabled;
         if (!enabled) release();
         turning = false;
-        directionTimer = 0;
-        jumpPulseTicks = 0;
+        decisionTicks = 0;
+        jumpTicks = 0;
+        pauseTicks = 0;
+        sprintTicks = 0;
     }
 
     public static void release() {
@@ -127,6 +137,7 @@ public class XukashBotClient implements ClientModInitializer {
         client.options.leftKey.setPressed(false);
         client.options.rightKey.setPressed(false);
         client.options.jumpKey.setPressed(false);
+        client.options.sprintKey.setPressed(false);
         client.options.attackKey.setPressed(false);
         client.options.useKey.setPressed(false);
     }
