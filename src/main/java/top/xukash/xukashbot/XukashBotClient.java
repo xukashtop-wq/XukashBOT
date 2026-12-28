@@ -155,6 +155,30 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         BlockPos feet = player.getBlockPos();
+
+        // Re-evaluate early, before the player's collision box reaches an obstacle.
+        if (isImmediateRouteBlocked(client, player.getYaw())) {
+            List<BlockPos> evasivePath = buildWanderPath(client);
+            if (!evasivePath.isEmpty()) {
+                walkPath.clear();
+                walkPath.addAll(evasivePath);
+                walkPathIndex = 0;
+            } else {
+                float escapeYaw = chooseSafeEscapeYaw(client, player.getYaw());
+                float escapeError = wrapDegrees(escapeYaw - player.getYaw());
+                player.setYaw(player.getYaw() + clampTurn(escapeError, 2.4F));
+                player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.45F));
+                client.options.forwardKey.setPressed(Math.abs(escapeError) < 85.0F);
+                client.options.sprintKey.setPressed(false);
+                client.options.jumpKey.setPressed(false);
+                client.options.backKey.setPressed(false);
+                client.options.leftKey.setPressed(false);
+                client.options.rightKey.setPressed(false);
+                client.options.attackKey.setPressed(false);
+                return;
+            }
+        }
+
         while (walkPathIndex < walkPath.size()) {
             BlockPos waypoint = walkPath.get(walkPathIndex);
             double wx = waypoint.getX() + 0.5;
@@ -179,7 +203,7 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Ease the camera toward the next waypoint. If a turn is sharp, rotate first
         // instead of pushing the player sideways into the corner.
-        float maxTurn = walkStuckTicks > 0 ? 2.2F : 1.45F;
+        float maxTurn = walkStuckTicks > 0 ? 2.6F : 1.9F;
         player.setYaw(player.getYaw() + clampTurn(yawError, maxTurn));
         player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.45F));
 
@@ -194,7 +218,7 @@ public class XukashBotClient implements ClientModInitializer {
             walkJumpTicks = 1;
         }
 
-        boolean facingRoute = Math.abs(yawError) < 72.0F;
+        boolean facingRoute = Math.abs(yawError) < 88.0F;
         client.options.forwardKey.setPressed(facingRoute || climbing);
         client.options.backKey.setPressed(false);
         client.options.leftKey.setPressed(false);
@@ -285,6 +309,7 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isWalkableFeet(MinecraftClient client, BlockPos feet) {
+        if (isHazardCell(client, feet) || isHazardCell(client, feet.up())) return false;
         if (!isClearBodySpace(client, feet)) return false;
         BlockPos supportPos = groundSupportPos(client, feet.down());
         var support = client.world.getBlockState(supportPos);
@@ -293,14 +318,78 @@ public class XukashBotClient implements ClientModInitializer {
         }
         if (!support.getFluidState().isEmpty()) return false;
         var block = support.getBlock();
-        return block != Blocks.CACTUS && block != Blocks.MAGMA_BLOCK
-                && block != Blocks.CAMPFIRE && block != Blocks.SOUL_CAMPFIRE
-                && block != Blocks.FIRE && block != Blocks.SOUL_FIRE
-                && block != Blocks.SWEET_BERRY_BUSH && block != Blocks.POWDER_SNOW;
+        if (block == Blocks.CACTUS || block == Blocks.MAGMA_BLOCK
+                || block == Blocks.CAMPFIRE || block == Blocks.SOUL_CAMPFIRE
+                || block == Blocks.FIRE || block == Blocks.SOUL_FIRE
+                || block == Blocks.SWEET_BERRY_BUSH || block == Blocks.POWDER_SNOW) return false;
+
+        // Require a solid landing surface and reject unsupported drops/void edges.
+        return !isPortalNearby(client, feet, 2);
     }
 
     private static boolean isClearBodySpace(MinecraftClient client, BlockPos feet) {
-        return !collides(client, feet) && !collides(client, feet.up());
+        if (collides(client, feet) || collides(client, feet.up())) return false;
+        // Player width is about 0.6 blocks: check the corners too, not just the center column.
+        for (int ox : new int[]{-1, 1}) {
+            for (int oz : new int[]{-1, 1}) {
+                BlockPos corner = feet.add(ox, 0, oz);
+                if (collides(client, corner) || collides(client, corner.up())) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isHazardCell(MinecraftClient client, BlockPos pos) {
+        var state = client.world.getBlockState(pos);
+        if (state.isOf(Blocks.NETHER_PORTAL) || state.isOf(Blocks.END_PORTAL)
+                || state.isOf(Blocks.END_GATEWAY) || state.isOf(Blocks.POWDER_SNOW)
+                || state.isOf(Blocks.CACTUS) || state.isOf(Blocks.MAGMA_BLOCK)
+                || state.isOf(Blocks.FIRE) || state.isOf(Blocks.SOUL_FIRE)
+                || state.isOf(Blocks.SWEET_BERRY_BUSH)) return true;
+        return !state.getFluidState().isEmpty();
+    }
+
+    private static boolean isPortalNearby(MinecraftClient client, BlockPos feet, int radius) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                for (int y = -1; y <= 2; y++) {
+                    var state = client.world.getBlockState(feet.add(x, y, z));
+                    if (state.isOf(Blocks.NETHER_PORTAL) || state.isOf(Blocks.END_PORTAL)
+                            || state.isOf(Blocks.END_GATEWAY)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isImmediateRouteBlocked(MinecraftClient client, float yaw) {
+        var player = client.player;
+        double radians = Math.toRadians(yaw);
+        double dx = -Math.sin(radians), dz = Math.cos(radians);
+        for (double step : new double[]{0.75, 1.15, 1.65}) {
+            double px = player.getX() + dx * step;
+            double pz = player.getZ() + dz * step;
+            BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
+            if (!isWalkableFeet(client, feet)) return true;
+        }
+        return false;
+    }
+
+    private static float chooseSafeEscapeYaw(MinecraftClient client, float currentYaw) {
+        float bestYaw = currentYaw;
+        int bestScore = Integer.MIN_VALUE;
+        // Prefer a gentle left/right detour; use a wider turn only if both sides are blocked.
+        for (float offset : new float[]{-25, 25, -40, 40, -60, 60, -85, 85, -120, 120, 180}) {
+            float candidate = currentYaw + offset;
+            int score = scoreDirection(client, client.player.getX(), client.player.getY(),
+                    client.player.getZ(), candidate, currentYaw);
+            score -= (int)(Math.abs(offset) * 0.12F);
+            if (score > bestScore) {
+                bestScore = score;
+                bestYaw = candidate;
+            }
+        }
+        return bestScore < -30 ? currentYaw + 90.0F : bestYaw;
     }
 
     private static void tickMiner(MinecraftClient client) {
@@ -688,13 +777,17 @@ public class XukashBotClient implements ClientModInitializer {
                 score += 8;
                 continue;
             }
+            if (isHazardCell(client, centerFeet) || isHazardCell(client, centerFeet.up())
+                    || isPortalNearby(client, centerFeet, 2)) return -100;
             if ((collides(client, centerFeet) && !stepUp) || collides(client, centerFeet.up())) return -100;
 
             BlockPos supportPos = stepUp ? centerFeet : centerFeet.down();
             supportPos = groundSupportPos(client, supportPos);
             var centerFloor = client.world.getBlockState(supportPos);
-            if (centerFloor.getCollisionShape(client.world, supportPos).isEmpty() || !centerFloor.getFluidState().isEmpty()) {
-                score -= 9;
+            if (centerFloor.getCollisionShape(client.world, supportPos).isEmpty()
+                    || !centerFloor.getFluidState().isEmpty()
+                    || isPortalNearby(client, centerFeet, 2)) {
+                score -= 15;
             } else {
                 score += stepUp ? 2 : 5;
                 if (centerFloor.getBlock() == preferredGround) score += 3;
