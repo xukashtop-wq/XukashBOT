@@ -7,6 +7,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
 import java.util.Random;
 
@@ -199,7 +200,7 @@ public class XukashBotClient implements ClientModInitializer {
         double dz = Math.cos(radians);
         double sideX = Math.cos(radians);
         double sideZ = Math.sin(radians);
-        BlockPos currentFloor = BlockPos.ofFloored(x, y - 0.05, z).down();
+        BlockPos currentFloor = BlockPos.ofFloored(x, y, z).down();
         var preferredGround = client.world.getBlockState(currentFloor).getBlock();
         int score = 0;
 
@@ -207,15 +208,21 @@ public class XukashBotClient implements ClientModInitializer {
             double px = x + dx * distance;
             double pz = z + dz * distance;
             BlockPos centerFeet = BlockPos.ofFloored(px, y, pz);
-            if (collides(client, centerFeet) || collides(client, centerFeet.up())) return -100;
+            boolean stepUp = collides(client, centerFeet) && !collides(client, centerFeet.up()) && !collides(client, centerFeet.up(2));
+            if ((collides(client, centerFeet) && !stepUp) || collides(client, centerFeet.up())) return -100;
 
-            var centerFloor = client.world.getBlockState(centerFeet.down());
-            if (centerFloor.getCollisionShape(client.world, centerFeet.down()).isEmpty()
-                || !centerFloor.getFluidState().isEmpty()) {
+            BlockPos supportPos = stepUp ? centerFeet : centerFeet.down();
+            var centerFloor = client.world.getBlockState(supportPos);
+            if (centerFloor.getCollisionShape(client.world, supportPos).isEmpty() || !centerFloor.getFluidState().isEmpty()) {
                 score -= 9;
             } else {
-                score += 5;
+                score += stepUp ? 2 : 5;
                 if (centerFloor.getBlock() == preferredGround) score += 3;
+            }
+
+            Box corridor = new Box(px - 0.36, y, pz - 0.36, px + 0.36, y + 1.8, pz + 0.36);
+            for (var entity : client.world.getOtherEntities(client.player, corridor)) {
+                if (entity instanceof net.minecraft.entity.LivingEntity) { score -= 12; break; }
             }
 
             for (double side : new double[]{-0.28, 0.28}) {
