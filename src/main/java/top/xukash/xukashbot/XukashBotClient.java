@@ -328,15 +328,9 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isClearBodySpace(MinecraftClient client, BlockPos feet) {
-        if (collides(client, feet) || collides(client, feet.up())) return false;
-        // Player width is about 0.6 blocks: check the corners too, not just the center column.
-        for (int ox : new int[]{-1, 1}) {
-            for (int oz : new int[]{-1, 1}) {
-                BlockPos corner = feet.add(ox, 0, oz);
-                if (collides(client, corner) || collides(client, corner.up())) return false;
-            }
-        }
-        return true;
+        // Check the full two-block player height. Diagonal transitions are separately
+        // checked against both side cells so narrow passages remain traversable.
+        return !collides(client, feet) && !collides(client, feet.up());
     }
 
     private static boolean isHazardCell(MinecraftClient client, BlockPos pos) {
