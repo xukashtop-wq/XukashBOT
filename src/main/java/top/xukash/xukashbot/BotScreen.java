@@ -114,7 +114,7 @@ public class BotScreen extends Screen {
 
         int farmTop = cardTop + 102;
         drawModuleCard(context, mainX, farmTop, mainW, 70, "ФЕРМА",
-            "Сбор культур и сдача урожая NPC", "МОДУЛЬ В ПЛАНАХ",
+            "Сбор культур и сдача урожая NPC", "Автоматическая продажа позже", "В ПЛАНАХ",
             0xFFE1BC78, 0xFF465465);
 
         
