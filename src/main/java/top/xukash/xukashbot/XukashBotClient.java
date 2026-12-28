@@ -299,7 +299,7 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
-        if (state.isAir() || state.getHardness(null, BlockPos.ORIGIN) < 0.0F) return false;
+        if (state.isAir()) return false;
         return state.isIn(BlockTags.PICKAXE_MINEABLE);
     }
 
