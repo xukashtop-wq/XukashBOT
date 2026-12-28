@@ -7,8 +7,8 @@ import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 380;
-    private static final int PANEL_HEIGHT = 400;
+    private static final int PANEL_WIDTH = 440;
+    private static final int PANEL_HEIGHT = 380;
 
     public BotScreen() {
         super(Text.literal("XUKASH BOT"));
@@ -18,39 +18,39 @@ public class BotScreen extends Screen {
     protected void init() {
         clearChildren();
 
-        int panelWidth = Math.min(PANEL_WIDTH, width - 20);
+        int panelWidth = Math.min(PANEL_WIDTH, Math.max(220, width - 32));
         int x = (width - panelWidth) / 2;
         int buttonWidth = panelWidth - 40;
-        int y = (height - PANEL_HEIGHT) / 2 + 132;
+        int y = (height - PANEL_HEIGHT) / 2 + 146;
 
-        addDrawableChild(new AccentButton(x, y, buttonWidth, 24,
+        addDrawableChild(new AccentButton(x, y, buttonWidth, 30,
             XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ БОТА" : "▶  ЗАПУСТИТЬ БОТА",
             () -> {
                 XukashBotClient.toggleEnabled();
                 refreshButtons();
             }, true));
 
-        addDrawableChild(new AccentButton(x, y + 162, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 38, buttonWidth, 30,
             minerLabel(), () -> {
                 XukashBotClient.toggleMiner();
                 refreshButtons();
             }, true));
 
-        addDrawableChild(new AccentButton(x, y + 192, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 76, buttonWidth, 30,
             "ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ"),
             () -> {
                 XukashBotClient.toggleTrailFollowing();
                 refreshButtons();
             }, false));
 
-        addDrawableChild(new AccentButton(x, y + 222, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 114, buttonWidth, 30,
             "СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ"),
             () -> {
                 XukashBotClient.toggleSprint();
                 refreshButtons();
             }, false));
 
-        addDrawableChild(new AccentButton(x, y + 252, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 152, buttonWidth, 30,
             "ЗАКРЫТЬ МЕНЮ", this::close, false));
     }
 
@@ -90,12 +90,12 @@ public class BotScreen extends Screen {
             : XukashBotClient.enabled() ? "●  БОТ АКТИВЕН" : "●  ОСТАНОВЛЕН";
         context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 88, statusColor);
 
-        context.drawText(textRenderer, "РЕЖИМЫ И УПРАВЛЕНИЕ", x + 22, y + 116, 0xFF8BE0D6, true);
-        context.fill(x + 22, y + 290, right - 22, y + 291, 0xFF3B4855);
+        context.drawText(textRenderer, "РЕЖИМЫ И УПРАВЛЕНИЕ", x + 22, y + 120, 0xFF8BE0D6, true);
+        context.fill(x + 22, y + 340, right - 22, y + 341, 0xFF3B4855);
         context.drawText(textRenderer, "ШАХТЁР: " + XukashBotClient.minerStatus(),
-            x + 22, y + 302, 0xFFB7DCD8, false);
+            x + 22, y + 350, 0xFFB7DCD8, false);
         context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I",
-            width / 2, y + 378, 0xFF9BAAB8);
+            width / 2, y + 364, 0xFF9BAAB8);
 
         super.render(context, mouseX, mouseY, delta);
     }
