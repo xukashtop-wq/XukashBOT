@@ -30,6 +30,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static int minerWarpTicks = 0;
     private static int minerScanTicks = 0;
     private static BlockPos minerTarget = null;
+    private static BlockPos minerCenter = null;
+    private static final int MINER_RADIUS = 12;
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
@@ -236,7 +238,15 @@ public class XukashBotClient implements ClientModInitializer {
             client.options.forwardKey.setPressed(false);
             client.options.sprintKey.setPressed(false);
             client.options.attackKey.setPressed(false);
+            if (minerWarpTicks == 0) {
+                minerCenter = player.getBlockPos().toImmutable();
+                minerTarget = null;
+                minerScanTicks = 10;
+            }
             return;
+        }
+        if (minerCenter == null) {
+            minerCenter = player.getBlockPos().toImmutable();
         }
 
         int pickaxeSlot = findPickaxeSlot(player);
@@ -339,6 +349,7 @@ public class XukashBotClient implements ClientModInitializer {
 
     private static int minerPathScore(MinecraftClient client, float yaw, float desiredYaw) {
         var player = client.player;
+        if (minerCenter == null) return -100;
         double radians = Math.toRadians(yaw);
         double dx = -Math.sin(radians);
         double dz = Math.cos(radians);
@@ -346,7 +357,10 @@ public class XukashBotClient implements ClientModInitializer {
         for (double step : new double[]{0.8, 1.5, 2.3}) {
             double px = player.getX() + dx * step;
             double pz = player.getZ() + dz * step;
-            BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
+            double fromMineX = px - (minerCenter.getX() + 0.5);
+            double fromMineZ = pz - (minerCenter.getZ() + 0.5);
+            if (fromMineX * fromMineX + fromMineZ * fromMineZ > (MINER_RADIUS - 1.0) * (MINER_RADIUS - 1.0)) return -100;
+            BlockPos feet = BlockPos.ofFloored(px, minerCenter.getY(), pz);
             if (collides(client, feet) || collides(client, feet.up())) return -100;
             BlockPos support = groundSupportPos(client, feet.down());
             var floor = client.world.getBlockState(support);
@@ -384,34 +398,44 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
-        if (state.isAir()) return false;
-        return state.isIn(BlockTags.PICKAXE_MINEABLE);
+        if (state.isAir() || !state.isIn(BlockTags.PICKAXE_MINEABLE)) return false;
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+
+        // Strict whitelist: stone family and ores only. No dirt, wood, glass,
+        // decorative blocks, chests, support structures or arbitrary terrain.
+        if (id.endsWith("_ore") || id.equals("ancient_debris")) return true;
+        return id.equals("stone") || id.equals("deepslate") || id.equals("cobblestone")
+            || id.equals("cobbled_deepslate") || id.equals("granite") || id.equals("diorite")
+            || id.equals("andesite") || id.equals("tuff") || id.equals("calcite")
+            || id.equals("dripstone_block") || id.equals("blackstone") || id.equals("basalt")
+            || id.equals("netherrack") || id.equals("end_stone");
     }
 
     private static BlockPos findMinerTarget(MinecraftClient client) {
         var player = client.player;
-        BlockPos origin = player.getBlockPos();
-        int floorY = origin.getY() - 1;
+        if (minerCenter == null) return null;
+        int floorY = minerCenter.getY() - 1;
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
 
-        // Only scan exposed blocks on the mine's walking surface; never mine walls or shaft supports.
-        for (int x = -14; x <= 14; x++) {
-            for (int z = -14; z <= 14; z++) {
-                BlockPos pos = new BlockPos(origin.getX() + x, floorY, origin.getZ() + z);
+        // Fixed mine boundary centered on the post-warp arrival position.
+        for (int x = -MINER_RADIUS; x <= MINER_RADIUS; x++) {
+            for (int z = -MINER_RADIUS; z <= MINER_RADIUS; z++) {
+                if (x * x + z * z > MINER_RADIUS * MINER_RADIUS) continue;
+                BlockPos pos = new BlockPos(minerCenter.getX() + x, floorY, minerCenter.getZ() + z);
                 var state = client.world.getBlockState(pos);
                 if (!isMineableTarget(state)) continue;
+
                 BlockPos above = pos.up();
                 if (!client.world.getBlockState(above).getCollisionShape(client.world, above).isEmpty()) continue;
-
                 double dx = pos.getX() + 0.5 - player.getX();
                 double dz = pos.getZ() + 0.5 - player.getZ();
                 double horizontal = Math.hypot(dx, dz);
-                if (horizontal < 1.45 || horizontal > 14.5) continue;
+                if (horizontal < 1.45) continue;
 
                 String id = Registries.BLOCK.getId(state.getBlock()).getPath();
-                boolean ore = id.contains("ore") || id.contains("ancient_debris");
-                double score = horizontal - (ore ? 3.0 : 0.0);
+                boolean ore = id.endsWith("_ore") || id.equals("ancient_debris");
+                double score = horizontal - (ore ? 4.0 : 0.0);
                 float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
                 if (minerPathScore(client, direction, direction) < 0) score += 100.0;
                 if (score < bestScore) {
@@ -428,6 +452,7 @@ public class XukashBotClient implements ClientModInitializer {
     public static void toggleMiner() {
         minerEnabled = !minerEnabled;
         minerTarget = null;
+        minerCenter = null;
         minerScanTicks = 0;
         release();
         if (minerEnabled) {
@@ -438,6 +463,7 @@ public class XukashBotClient implements ClientModInitializer {
             }
         } else {
             minerWarpTicks = 0;
+            minerCenter = null;
         }
     }
 
