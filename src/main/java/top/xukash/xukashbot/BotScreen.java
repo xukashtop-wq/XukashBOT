@@ -26,7 +26,7 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleEnabled();
                 b.setMessage(Text.literal(XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ БОТА" : "▶  ЗАПУСТИТЬ БОТА"));
             }
-        ).dimensions(buttonX, y + 218, buttonWidth, 24).build());
+        ).dimensions(buttonX, y + 245, buttonWidth, 23).build());
 
         addDrawableChild(ButtonWidget.builder(
             Text.literal("ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")),
@@ -34,7 +34,7 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleTrailFollowing();
                 b.setMessage(Text.literal("ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 248, buttonWidth, 21).build());
+        ).dimensions(buttonX, y + 272, buttonWidth, 20).build());
 
         addDrawableChild(ButtonWidget.builder(
             Text.literal("СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")),
@@ -42,10 +42,10 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleSprint();
                 b.setMessage(Text.literal("СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 274, buttonWidth, 21).build());
+        ).dimensions(buttonX, y + 295, buttonWidth, 20).build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("ЗАКРЫТЬ МЕНЮ"), b -> close())
-            .dimensions(buttonX, y + 302, buttonWidth, 21).build());
+            .dimensions(buttonX, y + 320, buttonWidth, 20).build());
     }
 
     @Override
@@ -70,12 +70,12 @@ public class BotScreen extends Screen {
 
         context.drawText(textRenderer, "АВТОНОМНОЕ УПРАВЛЕНИЕ", x + 22, y + 82, 0xFF8F172B, true);
 
-        boolean active = XukashBotClient.enabled();
+        boolean active = XukashBotClient.enabled() || XukashBotClient.minerEnabled();
         int pillColor = active ? 0xFFD8F5E5 : 0xFFFFE1E3;
         int statusColor = active ? 0xFF176B43 : 0xFF9E2637;
         context.fill(x + 22, y + 103, right - 22, y + 130, pillColor);
         context.drawCenteredTextWithShadow(textRenderer,
-            active ? "●  СИСТЕМА АКТИВНА" : "●  СИСТЕМА ОСТАНОВЛЕНА",
+            XukashBotClient.minerEnabled() ? "●  ШАХТЁР РАБОТАЕТ" : active ? "●  СИСТЕМА АКТИВНА" : "●  СИСТЕМА ОСТАНОВЛЕНА",
             width / 2, y + 112, statusColor);
 
         context.drawText(textRenderer, "ВОЗМОЖНОСТИ", x + 22, y + 147, 0xFFB91F36, true);
