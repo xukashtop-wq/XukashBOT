@@ -45,6 +45,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int minerEmptyTicks = 0;
     private static int minerRegenSeconds = -1;
     private static int minerTimerScanTicks = 0;
+    private static int minerSwingTicks = 0;
     private static int minerWarpCooldownTicks = 0;
     private static final Pattern MINUTES_PATTERN = Pattern.compile("(\\d+)\\s*(?:мин|мину|минут)", Pattern.CASE_INSENSITIVE);
     private static final Pattern SECONDS_PATTERN = Pattern.compile("(\\d+)\\s*(?:сек|секунд)", Pattern.CASE_INSENSITIVE);
@@ -67,7 +68,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static double lastX, lastZ;
 
     private static final float MAX_TURN = 1.15F;
-    private static final String GREETING = "Всем привет, друзья! Я новичек на сервере";
+    private static final String GREETING = "! Всем привет, я новичок на сервере";
 
     @Override
     public void onInitializeClient() {
@@ -75,7 +76,7 @@ public class XukashBotClient implements ClientModInitializer {
             new KeyBinding("key.xukashbot.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.xukashbot.main")
         );
         greetingKey = KeyBindingHelper.registerKeyBinding(
-            new KeyBinding("key.xukashbot.greeting", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_I, "category.xukashbot.main")
+            new KeyBinding("key.xukashbot.greeting", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_A, "category.xukashbot.main")
         );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -324,11 +325,16 @@ public class XukashBotClient implements ClientModInitializer {
                 float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
                 float wantedPitch = (float)-Math.toDegrees(Math.atan2(
                     minerTarget.getY() + 0.5 - player.getEyeY(), Math.max(0.001, horizontal)));
-                player.setYaw(player.getYaw() + clampTurn(wrapDegrees(wantedYaw - player.getYaw()), 2.4F));
-                player.setPitch(player.getPitch() + clampTurn(wantedPitch - player.getPitch(), 2.2F));
+                // Smooth, incremental look control. Keep the chosen target locked instead of
+                // oscillating between nearby blocks while the player is lining up.
+                float yawError = wrapDegrees(wantedYaw - player.getYaw());
+                float pitchError = wantedPitch - player.getPitch();
+                player.setYaw(player.getYaw() + clampTurn(yawError, 1.15F));
+                player.setPitch(player.getPitch() + clampTurn(pitchError, 0.9F));
 
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
-                if (hit != null) {
+                boolean aimReady = Math.abs(yawError) < 3.0F && Math.abs(pitchError) < 3.0F;
+                if (hit != null && aimReady) {
                     minerStatus = "ДОБЫВАЮ " + Registries.BLOCK.getId(state.getBlock()).getPath();
                     if (!minerTarget.equals(minerBreakingTarget)) {
                         stopMinerBreaking(client);
@@ -336,13 +342,20 @@ public class XukashBotClient implements ClientModInitializer {
                         minerBreakingTarget = minerTarget.toImmutable();
                     }
                     client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
-                    player.swingHand(Hand.MAIN_HAND);
+                    if (minerSwingTicks-- <= 0) {
+                        player.swingHand(Hand.MAIN_HAND);
+                        minerSwingTicks = 6 + RANDOM.nextInt(3);
+                    }
                     client.options.attackKey.setPressed(false);
+                } else if (hit != null) {
+                    // Continue settling the view smoothly before starting the break animation.
+                    client.options.attackKey.setPressed(false);
+                    minerStatus = "НАВОДКА НА БЛОК";
                 } else {
                     stopMinerBreaking(client);
                     client.options.attackKey.setPressed(false);
                     minerTarget = null;
-                    minerScanTicks = 2;
+                    minerScanTicks = 5;
                 }
                 return;
             }
@@ -417,8 +430,8 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
-        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 2.2F));
-        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.4F));
+        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 1.15F));
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.8F));
         client.options.forwardKey.setPressed(true);
         client.options.sprintKey.setPressed(sprintEnabled && Math.hypot(dx, dz) > 9.0 && bestScore > 0);
     }
@@ -576,6 +589,7 @@ public class XukashBotClient implements ClientModInitializer {
         stopMinerBreaking(MinecraftClient.getInstance());
         minerCenter = null;
         minerScanTicks = 0;
+        minerSwingTicks = 0;
         minerEmptyTicks = 0;
         minerRegenSeconds = -1;
         minerTimerScanTicks = 0;
