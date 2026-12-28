@@ -8,7 +8,7 @@ import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
     private static final int PANEL_WIDTH = 620;
-    private static final int PANEL_HEIGHT = 390;
+    private static final int PANEL_HEIGHT = 450;
 
     public BotScreen() {
         super(Text.literal("BOT FARM"));
@@ -25,7 +25,7 @@ public class BotScreen extends Screen {
         clearChildren();
         int x = contentX();
         int w = contentWidth();
-        int y = panelY() + 152;
+        int y = panelY() + 310;
         int gap = 10;
         int half = (w - gap) / 2;
 
@@ -37,7 +37,7 @@ public class BotScreen extends Screen {
             XukashBotClient.minerEnabled() ? "■  ОСТАНОВИТЬ ШАХТЁРА" : "⛏  ЗАПУСТИТЬ ШАХТЁРА",
             () -> { XukashBotClient.toggleMiner(); refresh(); }, true));
 
-        addDrawableChild(new CrateButton(x, y + 50, half, 34,
+        addDrawableChild(new CrateButton(x, y + 44, half, 34,
             "ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ"),
             () -> { XukashBotClient.toggleTrailFollowing(); refresh(); }, false));
 
@@ -45,7 +45,7 @@ public class BotScreen extends Screen {
             "СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ"),
             () -> { XukashBotClient.toggleSprint(); refresh(); }, false));
 
-        addDrawableChild(new CrateButton(x, y + 112, w, 34,
+        addDrawableChild(new CrateButton(x, y + 88, w, 34,
             "ЗАКРЫТЬ МЕНЮ", this::close, false));
     }
 
@@ -113,12 +113,11 @@ public class BotScreen extends Screen {
             XukashBotClient.minerEnabled() ? 0xFF8DD9A9 : 0xFFB7C2CF, 0xFFBE9656);
 
         int farmTop = cardTop + 102;
-        drawModuleCard(context, mainX, farmTop, mainW, 62, "ФЕРМА",
+        drawModuleCard(context, mainX, farmTop, mainW, 70, "ФЕРМА",
             "Сбор культур и сдача урожая NPC", "МОДУЛЬ В ПЛАНАХ",
             0xFFE1BC78, 0xFF465465);
 
-        context.fill(mainX, bottom - 34, right - 16, bottom - 33, 0xFF354252);
-        context.drawText(textRenderer, "БЫСТРЫЕ ДЕЙСТВИЯ", mainX, bottom - 23, 0xFF9BA8B8, false);
+        
 
         super.render(context, mouseX, mouseY, delta);
     }
