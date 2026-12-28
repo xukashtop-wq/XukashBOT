@@ -80,7 +80,7 @@ public class BotScreen extends Screen {
         context.drawText(textRenderer, "XUKASH", x + 22, y + 17, 0xFFEAFBFF, true);
         context.drawText(textRenderer, "BOT  /  CONTROL CENTER", x + 22, y + 36, 0xFF9EF8F2, false);
         context.fill(right - 66, y + 18, right - 22, y + 50, 0x5538E8DF);
-        context.drawCenteredTextWithShadow(textRenderer, "XB", right - 44, y + 29, 0xFFFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, "XB", right - 44, y + 29, 0xFFEAFBFF);
 
         context.drawText(textRenderer, "АВТОНОМНОЕ УПРАВЛЕНИЕ", x + 22, y + 88, 0xFF20CFC7, true);
 
@@ -92,15 +92,15 @@ public class BotScreen extends Screen {
             : XukashBotClient.enabled() ? "●  БОТ РАБОТАЕТ" : "●  СИСТЕМА ОСТАНОВЛЕНА";
         context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 120, statusColor);
 
-        context.drawText(textRenderer, "ВОЗМОЖНОСТИ", x + 22, y + 155, 0xFFB91F36, true);
+        context.drawText(textRenderer, "ВОЗМОЖНОСТИ", x + 22, y + 155, 0xFF20CFC7, true);
         context.drawText(textRenderer, "Плавные повороты и спринт", x + 28, y + 175, 0xFFD6E2F0, false);
-        context.drawText(textRenderer, "Обход препятствий и движение по тропинкам", x + 28, y + 191, 0xFF34313A, false);
-        context.drawText(textRenderer, "Поиск руды и добыча камня", x + 28, y + 207, 0xFF34313A, false);
+        context.drawText(textRenderer, "Обход препятствий и движение по тропинкам", x + 28, y + 191, 0xFFD6E2F0, false);
+        context.drawText(textRenderer, "Поиск руды и добыча камня", x + 28, y + 207, 0xFFD6E2F0, false);
 
         context.fill(x + 22, y + 220, right - 22, y + 221, 0xFF34495D);
-        context.drawText(textRenderer, "ШАХТЁР: " + XukashBotClient.minerStatus(), x + 22, y + 232, 0xFF8F172B, false);
+        context.drawText(textRenderer, "ШАХТЁР: " + XukashBotClient.minerStatus(), x + 22, y + 232, 0xFF76FFF4, false);
         context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I",
-            width / 2, y + 336, 0xFF9E2637);
+            width / 2, y + 336, 0xFFFFC56B);
 
         super.render(context, mouseX, mouseY, delta);
     }
@@ -129,10 +129,10 @@ public class BotScreen extends Screen {
         protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
             boolean hovered = isHovered();
             int fill = primary
-                ? (hovered ? 0xFF176F79 : 0xFFB91F36)
-                : (hovered ? 0xFF2D4357 : 0xFFFFFFFF);
+                ? (hovered ? 0xFF20D9D2 : 0xFF176F79)
+                : (hovered ? 0xFF2D4357 : 0xFF202C3D);
             int border = primary ? 0xFF76FFF4 : 0xFF20CFC7;
-            int text = primary || hovered ? 0xFFFFFFFF : 0xFF9E2637;
+            int text = primary || hovered ? 0xFFEAFBFF : 0xFF9EF8F2;
 
             context.fill(getX(), getY(), getX() + width, getY() + height, border);
             context.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, fill);
