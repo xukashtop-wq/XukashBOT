@@ -7,8 +7,8 @@ import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 390;
-    private static final int PANEL_HEIGHT = 398;
+    private static final int PANEL_WIDTH = 340;
+    private static final int PANEL_HEIGHT = 350;
 
     public BotScreen() {
         super(Text.literal("XUKASH BOT"));
@@ -21,36 +21,36 @@ public class BotScreen extends Screen {
         int panelWidth = Math.min(PANEL_WIDTH, width - 20);
         int x = (width - panelWidth) / 2 + 20;
         int buttonWidth = panelWidth - 40;
-        int y = (height - PANEL_HEIGHT) / 2 + 232;
+        int y = (height - PANEL_HEIGHT) / 2 + 174;
 
-        addDrawableChild(new AccentButton(x, y, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y, buttonWidth, 24,
             XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ БОТА" : "▶  ЗАПУСТИТЬ БОТА",
             () -> {
                 XukashBotClient.toggleEnabled();
                 refreshButtons();
             }, true));
 
-        addDrawableChild(new AccentButton(x, y + 32, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 30, buttonWidth, 25,
             minerLabel(), () -> {
                 XukashBotClient.toggleMiner();
                 refreshButtons();
             }, true));
 
-        addDrawableChild(new AccentButton(x, y + 64, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 60, buttonWidth, 25,
             "ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ"),
             () -> {
                 XukashBotClient.toggleTrailFollowing();
                 refreshButtons();
             }, false));
 
-        addDrawableChild(new AccentButton(x, y + 96, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 90, buttonWidth, 25,
             "СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ"),
             () -> {
                 XukashBotClient.toggleSprint();
                 refreshButtons();
             }, false));
 
-        addDrawableChild(new AccentButton(x, y + 128, buttonWidth, 25,
+        addDrawableChild(new AccentButton(x, y + 120, buttonWidth, 25,
             "ЗАКРЫТЬ МЕНЮ", this::close, false));
     }
 
@@ -99,7 +99,7 @@ public class BotScreen extends Screen {
 
         context.fill(x + 22, y + 220, right - 22, y + 221, 0xFFE7C8CD);
         context.drawCenteredTextWithShadow(textRenderer, "ЧАТ-ПРИВЕТСТВИЕ  ·  КЛАВИША I",
-            width / 2, y + 378, 0xFF9E2637);
+            width / 2, y + 336, 0xFF9E2637);
 
         super.render(context, mouseX, mouseY, delta);
     }
