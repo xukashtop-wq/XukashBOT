@@ -481,49 +481,67 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
-        if (state.isAir() || !state.isIn(BlockTags.PICKAXE_MINEABLE)) return false;
-        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        if (state.isAir() || state.getHardness(null, BlockPos.ORIGIN) < 0) return false;
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
 
-        // Strict whitelist: stone family and ores only. No dirt, wood, glass,
-        // decorative blocks, chests, support structures or arbitrary terrain.
-        if (id.endsWith("_ore") || id.equals("ancient_debris")) return true;
+        // Whitelist by registry ID, not BlockTags: server resource packs and
+        // custom ore blocks often do not carry vanilla PICKAXE_MINEABLE tags.
+        if (id.contains("ore") || id.equals("ancient_debris")) return true;
         return id.equals("stone") || id.equals("deepslate") || id.equals("cobblestone")
             || id.equals("cobbled_deepslate") || id.equals("granite") || id.equals("diorite")
             || id.equals("andesite") || id.equals("tuff") || id.equals("calcite")
             || id.equals("dripstone_block") || id.equals("blackstone") || id.equals("basalt")
-            || id.equals("netherrack") || id.equals("end_stone");
+            || id.equals("netherrack") || id.equals("end_stone") || id.equals("smooth_basalt");
     }
 
     private static BlockPos findMinerTarget(MinecraftClient client) {
         var player = client.player;
         if (minerCenter == null) return null;
-        int floorY = minerCenter.getY() - 1;
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
 
-        // Fixed mine boundary centered on the post-warp arrival position.
+        // Search the whole mine volume around the warp arrival point instead of
+        // one guessed floor Y. This supports ore veins on walls and uneven levels.
         for (int x = -MINER_RADIUS; x <= MINER_RADIUS; x++) {
             for (int z = -MINER_RADIUS; z <= MINER_RADIUS; z++) {
                 if (x * x + z * z > MINER_RADIUS * MINER_RADIUS) continue;
-                BlockPos pos = new BlockPos(minerCenter.getX() + x, floorY, minerCenter.getZ() + z);
-                var state = client.world.getBlockState(pos);
-                if (!isMineableTarget(state)) continue;
+                for (int y = -5; y <= 3; y++) {
+                    BlockPos pos = minerCenter.add(x, y, z);
+                    var state = client.world.getBlockState(pos);
+                    if (!isMineableTarget(state)) continue;
 
-                BlockPos above = pos.up();
-                if (!client.world.getBlockState(above).getCollisionShape(client.world, above).isEmpty()) continue;
-                double dx = pos.getX() + 0.5 - player.getX();
-                double dz = pos.getZ() + 0.5 - player.getZ();
-                double horizontal = Math.hypot(dx, dz);
-                if (horizontal < 1.45) continue;
+                    // A candidate must have at least one open face; do not mine
+                    // buried support blocks or blocks sealed inside a wall.
+                    boolean exposed =
+                        client.world.getBlockState(pos.up()).getCollisionShape(client.world, pos.up()).isEmpty()
+                        || client.world.getBlockState(pos.down()).getCollisionShape(client.world, pos.down()).isEmpty()
+                        || client.world.getBlockState(pos.north()).getCollisionShape(client.world, pos.north()).isEmpty()
+                        || client.world.getBlockState(pos.south()).getCollisionShape(client.world, pos.south()).isEmpty()
+                        || client.world.getBlockState(pos.east()).getCollisionShape(client.world, pos.east()).isEmpty()
+                        || client.world.getBlockState(pos.west()).getCollisionShape(client.world, pos.west()).isEmpty();
+                    if (!exposed) continue;
 
-                String id = Registries.BLOCK.getId(state.getBlock()).getPath();
-                boolean ore = id.endsWith("_ore") || id.equals("ancient_debris");
-                double score = horizontal - (ore ? 4.0 : 0.0);
-                float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
-                if (minerPathScore(client, direction, direction) < 0) score += 100.0;
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = pos.toImmutable();
+                    double dx = pos.getX() + 0.5 - player.getX();
+                    double dy = pos.getY() + 0.5 - player.getEyeY();
+                    double dz = pos.getZ() + 0.5 - player.getZ();
+                    double horizontal = Math.hypot(dx, dz);
+                    double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (distance < 1.5 || distance > 15.0) continue;
+
+                    String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
+                    boolean ore = id.contains("ore") || id.equals("ancient_debris");
+                    double score = distance - (ore ? 4.0 : 0.0);
+
+                    // Prefer candidates that are directly visible from the player.
+                    if (raycastMinerTarget(client, pos) == null) score += 1.5;
+                    if (horizontal > 4.0) {
+                        float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                        if (minerPathScore(client, direction, direction) < 0) score += 50.0;
+                    }
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = pos.toImmutable();
+                    }
                 }
             }
         }
