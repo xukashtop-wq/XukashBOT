@@ -7,7 +7,7 @@ import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
     private static final int PANEL_WIDTH = 340;
-    private static final int PANEL_HEIGHT = 292;
+    private static final int PANEL_HEIGHT = 330;
 
     public BotScreen() {
         super(Text.literal("XUKASH BOT"));
@@ -27,7 +27,7 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleEnabled();
                 b.setMessage(Text.literal(XukashBotClient.enabled() ? "ОСТАНОВИТЬ" : "ЗАПУСТИТЬ"));
             }
-        ).dimensions(buttonX, y + 170, buttonWidth, 22).build());
+        ).dimensions(buttonX, y + 198, buttonWidth, 22).build());
 
         addDrawableChild(ButtonWidget.builder(
             Text.literal("Тропинки: " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")),
@@ -35,7 +35,7 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleTrailFollowing();
                 b.setMessage(Text.literal("Тропинки: " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 199, buttonWidth, 20).build());
+        ).dimensions(buttonX, y + 225, buttonWidth, 20).build());
 
         addDrawableChild(ButtonWidget.builder(
             Text.literal("Спринт: " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")),
@@ -43,10 +43,10 @@ public class BotScreen extends Screen {
                 XukashBotClient.toggleSprint();
                 b.setMessage(Text.literal("Спринт: " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ")));
             }
-        ).dimensions(buttonX, y + 224, buttonWidth, 20).build());
+        ).dimensions(buttonX, y + 250, buttonWidth, 20).build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("ЗАКРЫТЬ"), b -> close())
-            .dimensions(buttonX, y + 249, buttonWidth, 20).build());
+            .dimensions(buttonX, y + 275, buttonWidth, 20).build());
     }
 
     @Override
@@ -74,7 +74,7 @@ public class BotScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, "Спринт включён во время движения", width / 2, y + 165, 0xFF65E6E0);
         context.drawCenteredTextWithShadow(textRenderer, "Чат-приветствие: клавиша I", width / 2, y + 181, 0xFF65E6E0);
 
-        context.drawCenteredTextWithShadow(textRenderer, "Открыть меню: Right Shift", width / 2, y + 276, 0xFF91A4B8);
+        context.drawCenteredTextWithShadow(textRenderer, "Открыть меню: Right Shift", width / 2, y + 309, 0xFF91A4B8);
         super.render(context, mouseX, mouseY, delta);
     }
 
