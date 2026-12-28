@@ -7,6 +7,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.item.PickaxeItem;
 import net.minecraft.util.Hand;
@@ -19,6 +21,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class XukashBotClient implements ClientModInitializer {
     private static KeyBinding menuKey;
@@ -32,6 +36,12 @@ public class XukashBotClient implements ClientModInitializer {
     private static BlockPos minerTarget = null;
     private static BlockPos minerCenter = null;
     private static final int MINER_RADIUS = 12;
+    private static int minerEmptyTicks = 0;
+    private static int minerRegenSeconds = -1;
+    private static int minerTimerScanTicks = 0;
+    private static int minerWarpCooldownTicks = 0;
+    private static final Pattern MINUTES_PATTERN = Pattern.compile("(\\d+)\\s*(?:мин|мину|минут)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SECONDS_PATTERN = Pattern.compile("(\\d+)\\s*(?:сек|секунд)", Pattern.CASE_INSENSITIVE);
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
@@ -238,6 +248,12 @@ public class XukashBotClient implements ClientModInitializer {
         client.options.rightKey.setPressed(false);
         client.options.useKey.setPressed(false);
 
+        if (minerWarpCooldownTicks > 0) minerWarpCooldownTicks--;
+        if (minerTimerScanTicks-- <= 0) {
+            minerRegenSeconds = readMineRegenerationSeconds(client);
+            minerTimerScanTicks = 20;
+        }
+
         if (minerWarpTicks > 0) {
             minerWarpTicks--;
             client.options.forwardKey.setPressed(false);
@@ -247,6 +263,8 @@ public class XukashBotClient implements ClientModInitializer {
                 minerCenter = player.getBlockPos().toImmutable();
                 minerTarget = null;
                 minerScanTicks = 10;
+                minerEmptyTicks = 0;
+                minerWarpCooldownTicks = 200;
             }
             return;
         }
@@ -322,6 +340,23 @@ public class XukashBotClient implements ClientModInitializer {
         }
         minerScanTicks = 5;
         minerTarget = findMinerTarget(client);
+        if (minerTarget == null) {
+            minerEmptyTicks++;
+            boolean regenerationFinished = minerRegenSeconds == 0;
+            boolean noTimerFallback = minerRegenSeconds < 0 && minerEmptyTicks >= 400;
+            if ((regenerationFinished || noTimerFallback) && minerWarpCooldownTicks == 0) {
+                client.options.forwardKey.setPressed(false);
+                client.options.sprintKey.setPressed(false);
+                client.options.attackKey.setPressed(false);
+                client.player.networkHandler.sendChatCommand("warp mine");
+                minerWarpTicks = 80;
+                minerWarpCooldownTicks = 200;
+                minerCenter = null;
+                minerEmptyTicks = 0;
+            }
+        } else {
+            minerEmptyTicks = 0;
+        }
     }
 
     private static float clampTurn(float value, float max) {
@@ -408,6 +443,37 @@ public class XukashBotClient implements ClientModInitializer {
         return null;
     }
 
+
+    private static int readMineRegenerationSeconds(MinecraftClient client) {
+        if (client.world == null || client.player == null) return -1;
+        StringBuilder text = new StringBuilder();
+        Box scan = client.player.getBoundingBox().expand(40.0, 24.0, 40.0);
+        for (Entity entity : client.world.getEntitiesByClass(Entity.class, scan, e -> true)) {
+            String name = entity.getName().getString();
+            if (name != null) text.append(' ').append(name);
+            if (entity.hasCustomName() && entity.getCustomName() != null) {
+                text.append(' ').append(entity.getCustomName().getString());
+            }
+            if (entity instanceof DisplayEntity.TextDisplayEntity display) {
+                text.append(' ').append(display.getText().getString());
+            }
+        }
+        String value = text.toString().toLowerCase(java.util.Locale.ROOT);
+        if (!value.contains("регенерац")) return -1;
+        Matcher min = MINUTES_PATTERN.matcher(value);
+        Matcher sec = SECONDS_PATTERN.matcher(value);
+        int minutes = 0;
+        int seconds = 0;
+        boolean found = false;
+        if (min.find()) { minutes = Integer.parseInt(min.group(1)); found = true; }
+        if (sec.find()) { seconds = Integer.parseInt(sec.group(1)); found = true; }
+        if (!found) {
+            if (value.matches("(?s).*регенерац.*(?:готов|заверш|сейчас|0).*")) return 0;
+            return -1;
+        }
+        return minutes * 60 + seconds;
+    }
+
     private static int findPickaxeSlot(net.minecraft.entity.player.PlayerEntity player) {
         for (int i = 0; i < 9; i++) {
             if (player.getInventory().getStack(i).getItem() instanceof PickaxeItem) return i;
@@ -472,6 +538,10 @@ public class XukashBotClient implements ClientModInitializer {
         minerTarget = null;
         minerCenter = null;
         minerScanTicks = 0;
+        minerEmptyTicks = 0;
+        minerRegenSeconds = -1;
+        minerTimerScanTicks = 0;
+        minerWarpCooldownTicks = 0;
         release();
         if (minerEnabled) {
             MinecraftClient client = MinecraftClient.getInstance();
