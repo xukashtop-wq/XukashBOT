@@ -29,7 +29,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean turning;
     private static double lastX, lastZ;
 
-    private static final float MAX_TURN = 0.38F;
+    private static final float MAX_TURN = 1.35F;
 
     @Override
     public void onInitializeClient() {
@@ -148,7 +148,7 @@ public class XukashBotClient implements ClientModInitializer {
 
             if (turning) {
                 float difference = wrapDegrees(targetYaw - yaw);
-                float step = Math.min(MAX_TURN, Math.max(0.06F, Math.abs(difference) * 0.075F));
+                float step = Math.min(MAX_TURN, Math.max(0.18F, Math.abs(difference) * 0.18F));
                 if (Math.abs(difference) <= 0.22F) turning = false;
                 else player.setYaw(yaw + Math.copySign(step, difference));
             }
@@ -167,9 +167,16 @@ public class XukashBotClient implements ClientModInitializer {
         double radians = Math.toRadians(yaw);
         double dx = -Math.sin(radians);
         double dz = Math.cos(radians);
-        for (double distance : new double[]{2.0, 4.0, 5.5, 7.0}) {
-            BlockPos feet = BlockPos.ofFloored(x + dx * distance, y, z + dz * distance);
-            if (collides(client, feet) && collides(client, feet.up())) return true;
+        // Check the full player-width corridor at 4–5 blocks ahead, not just its center.
+        for (double distance : new double[]{4.0, 4.75, 5.5}) {
+            for (double side : new double[]{-0.38, 0.0, 0.38}) {
+                BlockPos feet = BlockPos.ofFloored(
+                    x + dx * distance + Math.cos(radians) * side,
+                    y,
+                    z + dz * distance + Math.sin(radians) * side
+                );
+                if (collides(client, feet) && collides(client, feet.up())) return true;
+            }
         }
         return false;
     }
@@ -179,10 +186,16 @@ public class XukashBotClient implements ClientModInitializer {
         double dx = -Math.sin(radians);
         double dz = Math.cos(radians);
         int score = 0;
-        for (double distance : new double[]{1.5, 3.0, 4.5, 6.0}) {
-            BlockPos feet = BlockPos.ofFloored(x + dx * distance, y, z + dz * distance);
-            if (collides(client, feet)) score += 2;
-            if (collides(client, feet.up())) score += 2;
+        for (double distance : new double[]{2.0, 3.5, 5.0}) {
+            for (double side : new double[]{-0.38, 0.0, 0.38}) {
+                BlockPos feet = BlockPos.ofFloored(
+                    x + dx * distance + Math.cos(radians) * side,
+                    y,
+                    z + dz * distance + Math.sin(radians) * side
+                );
+                if (collides(client, feet)) score += 2;
+                if (collides(client, feet.up())) score += 3;
+            }
         }
         return score;
     }
