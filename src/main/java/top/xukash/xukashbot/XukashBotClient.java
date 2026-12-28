@@ -298,8 +298,8 @@ public class XukashBotClient implements ClientModInitializer {
         if (minerTarget != null) {
             var state = client.world.getBlockState(minerTarget);
             BlockPos above = minerTarget.up();
-            if (state.isAir() || !isMineableTarget(state) ||
-                !client.world.getBlockState(above).getCollisionShape(client.world, above).isEmpty()) {
+            if (state.isAir() || !isMineableTarget(state)) {
+                stopMinerBreaking(client);
                 minerTarget = null;
                 client.options.attackKey.setPressed(false);
             } else {
@@ -308,6 +308,7 @@ public class XukashBotClient implements ClientModInitializer {
                 double horizontal = Math.hypot(dx, dz);
                 double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(minerTarget));
                 if (distance > 4.25 || horizontal > 3.85) {
+                    stopMinerBreaking(client);
                     minerStatus = "ИДУ К БЛОКУ " + Registries.BLOCK.getId(state.getBlock()).getPath();
                     client.options.attackKey.setPressed(false);
                     steerMinerToward(client, minerTarget);
