@@ -2,11 +2,17 @@
   "schemaVersion": 1,
   "id": "xukashbot",
   "version": "${version}",
-  "name": "XUKASH BOT",
-  "description": "Автоматическое передвижение: повороты, прыжки и обход препятствий.",
-  "authors": ["Xukash"],
+  "name": "Bot Farm",
+  "description": "Клиентские игровые модули: передвижение, шахтёр и расширяемые фермерские инструменты.",
+  "authors": [
+    "Xukash"
+  ],
   "environment": "client",
-  "entrypoints": { "client": ["top.xukash.xukashbot.XukashBotClient"] },
+  "entrypoints": {
+    "client": [
+      "top.xukash.xukashbot.XukashBotClient"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~1.21.4",
