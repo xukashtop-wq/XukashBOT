@@ -1,4 +1,5 @@
 {
   "key.xukashbot.menu": "Открыть меню XUKASH BOT",
-  "category.xukashbot.main": "XUKASH BOT"
+  "category.xukashbot.main": "XUKASH BOT",
+  "key.xukashbot.greeting": "Отправить приветствие в чат"
 }
