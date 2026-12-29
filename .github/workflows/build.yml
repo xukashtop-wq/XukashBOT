@@ -1,7 +1,7 @@
 name: Build XUKASH BOT
 on:
   push:
-    branches: [ main, pvp-pearl-pursuit ]
+    branches: [ main, pvp-pearl-pursuit, pvp-path-smooth-aim ]
   workflow_dispatch:
 jobs:
   build:
