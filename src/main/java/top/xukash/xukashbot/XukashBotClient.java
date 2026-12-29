@@ -388,8 +388,9 @@ public class XukashBotClient implements ClientModInitializer {
         if (retreat) {
             float escapeYaw = wantedYaw + 180.0F;
             float escapeError = wrapDegrees(escapeYaw - player.getYaw());
-            float escapeSpeed = clampTurn(escapeError * 0.18F, 3.8F);
-            pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.34F);
+            // Fast but eased turn: accelerate toward the escape direction without snapping.
+            float escapeSpeed = clampTurn(escapeError * 0.24F, 8.0F);
+            pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.85F);
             player.setYaw(player.getYaw() + pvpYawVelocity);
             player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.4F));
             setBotKey(client.options.forwardKey, true);
@@ -407,9 +408,10 @@ public class XukashBotClient implements ClientModInitializer {
 
         boolean criticalMode = pvpMode == 0 || pvpMode == 2;
         boolean comboMode = pvpMode == 1 || pvpMode == 2;
-        double desiredRange = pvpMode == 0 ? 2.75D : 2.55D;
-        boolean closing = distance > desiredRange + 0.18D;
-        boolean tooClose = distance < 1.9D;
+        // Maintain roughly 3–4 blocks: sprint in beyond 4, create space below 3.
+        double desiredRange = 3.5D;
+        boolean closing = distance > 4.0D;
+        boolean tooClose = distance < 3.0D;
 
         // Close distance decisively with sprint; avoid running straight through the opponent.
         setBotKey(client.options.forwardKey, closing);
@@ -417,7 +419,8 @@ public class XukashBotClient implements ClientModInitializer {
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
 
-        boolean inReach = player.squaredDistanceTo(target) <= 3.05D * 3.05D;
+        // Client requests attacks up to five blocks; the server decides its actual reach.
+        boolean inReach = player.squaredDistanceTo(target) <= 5.0D * 5.0D;
         boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.92F;
         boolean airborneCritical = !player.isOnGround() && player.fallDistance > 0.05F
                 && !player.isClimbing() && !player.isTouchingWater() && !player.isInLava()
@@ -425,7 +428,7 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Criticals require a falling hit, not a hit on the way up. Stop sprint briefly
         // for the vanilla critical-hit condition; sprint resumes immediately after landing.
-        boolean preparingCrit = criticalMode && distance <= 3.4D && distance >= 1.85D;
+        boolean preparingCrit = criticalMode && distance <= 4.0D && distance >= 3.0D;
         boolean jumpForCrit = preparingCrit && player.isOnGround() && pvpJumpDelay == 0
                 && pvpAttackDelay <= 1 && attackReady && !closing;
         setBotKey(client.options.jumpKey, jumpForCrit);
