@@ -68,6 +68,15 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pvpComboStep = 0;
     private static int pvpStrafeTicks = 0;
     private static boolean pvpStrafeLeft = true;
+    private static boolean pvpPrePotionPending = false;
+    private static int pvpPrePotionTicks = 0;
+    private static int pvpPotionSlot = -1;
+    private static int pvpSwordSlot = -1;
+    private static int pvpPearlTicks = 0;
+    private static int pvpPearlCooldown = 0;
+    private static boolean pvpEating = false;
+    private static boolean pvpEatStarted = false;
+    private static int pvpEatingSlot = -1;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
@@ -323,32 +332,43 @@ public class XukashBotClient implements ClientModInitializer {
     private static void tickPvp(MinecraftClient client) {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
+
         if (pvpAttackDelay > 0) pvpAttackDelay--;
         if (pvpJumpDelay > 0) pvpJumpDelay--;
-        if (pvpUseDelay > 0) pvpUseDelay--;
+        if (pvpPearlCooldown > 0) pvpPearlCooldown--;
 
         float health = player.getHealth();
         int food = player.getHungerManager().getFoodLevel();
 
-        // Recover only when needed; pause combat while consuming.
-        int useSlot = -1;
-        if (health <= 8.0F) {
-            useSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
-            if (useSlot < 0) useSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+        // Before the first engagement, drink a regular (drinkable) potion from the hotbar.
+        if (pvpPrePotionPending) {
+            if (pvpPotionSlot < 0) pvpPotionSlot = findHotbarItem(player, net.minecraft.item.Items.POTION);
+            if (pvpPotionSlot >= 0) {
+                if (pvpPrePotionTicks == 0) {
+                    player.getInventory().setSelectedSlot(pvpPotionSlot);
+                    pvpPrePotionTicks = 38;
+                }
+                setBotKey(client.options.useKey, true);
+                setBotKey(client.options.attackKey, false);
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.backKey, false);
+                setBotKey(client.options.leftKey, false);
+                setBotKey(client.options.rightKey, false);
+                setBotKey(client.options.sprintKey, false);
+                setBotKey(client.options.jumpKey, false);
+                if (--pvpPrePotionTicks <= 0 || (pvpPrePotionTicks < 30 && !player.isUsingItem())) {
+                    setBotKey(client.options.useKey, false);
+                    pvpSwordSlot = findSwordSlot(player);
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                    pvpPrePotionPending = false;
+                    pvpPotionSlot = -1;
+                }
+                return;
+            }
+            pvpPrePotionPending = false;
         }
-        if (useSlot < 0 && food <= 16) useSlot = findFoodSlot(player);
-        if (useSlot >= 0 && !player.isUsingItem()) {
-            player.getInventory().setSelectedSlot(useSlot);
-            setBotKey(client.options.forwardKey, false);
-            setBotKey(client.options.backKey, false);
-            setBotKey(client.options.sprintKey, false);
-            setBotKey(client.options.jumpKey, false);
-            setBotKey(client.options.attackKey, false);
-            setBotKey(client.options.useKey, true);
-            return;
-        }
-        if (!player.isUsingItem()) setBotKey(client.options.useKey, false);
 
+        // Find the opponent before deciding whether to retreat or keep fighting.
         net.minecraft.entity.player.PlayerEntity target = null;
         double nearestSq = 12.0D * 12.0D;
         for (var candidate : client.world.getPlayers()) {
@@ -356,6 +376,7 @@ public class XukashBotClient implements ClientModInitializer {
             double d = player.squaredDistanceTo(candidate);
             if (d <= nearestSq && player.canSee(candidate)) { nearestSq = d; target = candidate; }
         }
+
         if (target == null) {
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.backKey, false);
@@ -364,6 +385,7 @@ public class XukashBotClient implements ClientModInitializer {
             setBotKey(client.options.sprintKey, false);
             setBotKey(client.options.jumpKey, false);
             setBotKey(client.options.attackKey, false);
+            setBotKey(client.options.useKey, false);
             pvpYawVelocity *= 0.65F;
             pvpPitchVelocity *= 0.65F;
             return;
@@ -375,7 +397,6 @@ public class XukashBotClient implements ClientModInitializer {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         double distance = Math.sqrt(nearestSq);
 
-        // Disengage at critical health, or when badly outmatched at low health.
         boolean retreat = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
@@ -387,14 +408,62 @@ public class XukashBotClient implements ClientModInitializer {
         float desiredPitchSpeed = clampTurn(pitchError * 0.16F, 2.0F);
         pvpPitchVelocity += clampTurn(desiredPitchSpeed - pvpPitchVelocity, 0.22F);
 
+        // A low-health escape is a continuous action: pearl first, then eat while sprinting away.
         if (retreat) {
             float escapeYaw = wantedYaw + 180.0F;
             float escapeError = wrapDegrees(escapeYaw - player.getYaw());
-            // Fast but eased turn: accelerate toward the escape direction without snapping.
             float escapeSpeed = clampTurn(escapeError * 0.24F, 8.0F);
             pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.85F);
             player.setYaw(player.getYaw() + pvpYawVelocity);
-            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.4F));
+            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.2F));
+
+            if (pvpPearlTicks > 0) {
+                pvpPearlTicks--;
+                setBotKey(client.options.useKey, pvpPearlTicks == 1);
+                if (pvpPearlTicks == 0) {
+                    setBotKey(client.options.useKey, false);
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                }
+            } else if (health <= 7.0F && pvpPearlCooldown == 0) {
+                int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+                if (pearlSlot >= 0) {
+                    player.getInventory().setSelectedSlot(pearlSlot);
+                    setBotKey(client.options.useKey, true);
+                    pvpPearlTicks = 3;
+                    pvpPearlCooldown = 100;
+                }
+            }
+
+            // Prefer a golden apple at low HP; if unavailable, eat ordinary food when hunger permits.
+            if (!pvpEating && pvpPearlTicks == 0) {
+                int foodSlot = -1;
+                if (health <= 10.0F) {
+                    foodSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+                    if (foodSlot < 0) foodSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+                }
+                if (foodSlot < 0 && food <= 18) foodSlot = findFoodSlot(player);
+                if (foodSlot >= 0) {
+                    pvpEating = true;
+                    pvpEatStarted = false;
+                    pvpEatingSlot = foodSlot;
+                    player.getInventory().setSelectedSlot(foodSlot);
+                }
+            }
+
+            if (pvpEating) {
+                if (player.isUsingItem()) pvpEatStarted = true;
+                if (pvpEatStarted && !player.isUsingItem()) {
+                    pvpEating = false;
+                    pvpEatStarted = false;
+                    pvpEatingSlot = -1;
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                } else {
+                    setBotKey(client.options.useKey, true);
+                }
+            } else if (pvpPearlTicks == 0) {
+                setBotKey(client.options.useKey, false);
+            }
+
             setBotKey(client.options.forwardKey, true);
             setBotKey(client.options.backKey, false);
             setBotKey(client.options.leftKey, false);
@@ -405,59 +474,84 @@ public class XukashBotClient implements ClientModInitializer {
             return;
         }
 
+        // If a food item was started before the opponent moved back into range, finish it
+        // without cancelling the use action. Movement remains available while eating.
+        if (pvpEating) {
+            if (player.isUsingItem()) pvpEatStarted = true;
+            if (pvpEatStarted && !player.isUsingItem()) {
+                pvpEating = false;
+                pvpEatStarted = false;
+                pvpEatingSlot = -1;
+                if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+            } else {
+                setBotKey(client.options.useKey, true);
+                setBotKey(client.options.forwardKey, distance > 2.8D);
+                setBotKey(client.options.sprintKey, distance > 2.8D);
+                setBotKey(client.options.backKey, false);
+                setBotKey(client.options.attackKey, false);
+                return;
+            }
+        } else {
+            setBotKey(client.options.useKey, false);
+        }
+
         player.setYaw(player.getYaw() + pvpYawVelocity);
         player.setPitch(player.getPitch() + pvpPitchVelocity);
 
-        boolean criticalMode = pvpMode == 0 || pvpMode == 2;
-        boolean comboMode = pvpMode == 1 || pvpMode == 2;
-        // Maintain roughly 3–4 blocks: sprint in beyond 4, create space below 3.
-        double desiredRange = 3.5D;
-        boolean closing = distance > 4.0D;
-        boolean tooClose = distance < 3.0D;
+        // Stay in a practical melee envelope; never request hits from five blocks away.
+        boolean closing = distance > 2.9D;
+        boolean tooClose = distance < 2.35D;
         boolean orbit = !closing && !tooClose;
         if (pvpStrafeTicks > 0) pvpStrafeTicks--;
-        else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 18 + RANDOM.nextInt(16); }
+        else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 10 + RANDOM.nextInt(13); }
 
-        // Close distance decisively with sprint; avoid running straight through the opponent.
         setBotKey(client.options.forwardKey, closing);
         setBotKey(client.options.backKey, tooClose);
         setBotKey(client.options.leftKey, orbit && pvpStrafeLeft);
         setBotKey(client.options.rightKey, orbit && !pvpStrafeLeft);
 
-        // Client requests attacks up to five blocks; the server decides its actual reach.
-        boolean inReach = player.squaredDistanceTo(target) <= 5.0D * 5.0D;
-        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.92F;
-        boolean airborneCritical = !player.isOnGround() && player.fallDistance > 0.05F
+        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.90F;
+        boolean airborneCritical = !player.isOnGround() && player.fallDistance > 0.08F
                 && !player.isClimbing() && !player.isTouchingWater() && !player.isInLava()
                 && !player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS);
 
-        // Criticals require a falling hit, not a hit on the way up. Stop sprint briefly
-        // for the vanilla critical-hit condition; sprint resumes immediately after landing.
-        boolean preparingCrit = criticalMode && distance <= 4.0D && distance >= 3.0D;
-        boolean jumpForCrit = preparingCrit && player.isOnGround() && pvpJumpDelay == 0
-                && pvpAttackDelay <= 1 && attackReady && !closing;
+        boolean criticalMode = pvpMode == 0 || pvpMode == 2;
+        boolean jumpForCrit = criticalMode && distance <= 3.0D && distance >= 2.35D
+                && player.isOnGround() && pvpJumpDelay == 0 && attackReady;
         setBotKey(client.options.jumpKey, jumpForCrit);
-        boolean sprintingMovement = closing || tooClose || orbit;
-        setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && preparingCrit && !player.isOnGround()));
 
+        // Sprint is relaxed before a critical jump so the hit can satisfy vanilla's crit conditions.
+        boolean sprintingMovement = closing || tooClose || orbit;
+        setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && !player.isOnGround()));
+
+        boolean inReach = distance <= 3.0D && horizontal <= 3.0D;
         boolean shouldAttack;
         if (pvpMode == 0) {
             shouldAttack = airborneCritical && attackReady;
         } else if (pvpMode == 1) {
             shouldAttack = attackReady;
         } else {
-            // Alternate clean falling criticals with cooldown-based combo hits.
-            boolean comboHit = pvpComboStep % 3 == 2;
-            shouldAttack = comboHit ? attackReady : (airborneCritical && attackReady);
+            // Hybrid mode alternates a falling critical with a grounded cooldown hit.
+            shouldAttack = (pvpComboStep % 2 == 0)
+                    ? (airborneCritical && attackReady)
+                    : (player.isOnGround() && attackReady);
         }
 
         if (inReach && !closing && pvpAttackDelay == 0 && shouldAttack) {
             client.interactionManager.attackEntity(player, target);
             player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-            pvpAttackDelay = airborneCritical ? 7 : (comboMode ? 10 : 12);
+            pvpAttackDelay = 9 + RANDOM.nextInt(pvpMode == 1 ? 5 : 3);
             pvpComboStep++;
-            if (player.isOnGround()) pvpJumpDelay = 5;
+            if (airborneCritical) pvpJumpDelay = 7 + RANDOM.nextInt(4);
+            else if (jumpForCrit) pvpJumpDelay = 5;
         }
+    }
+
+    private static int findSwordSlot(net.minecraft.entity.player.PlayerEntity player) {
+        for (int i = 0; i < 9; i++) {
+            if (player.getInventory().getStack(i).getItem() instanceof net.minecraft.item.SwordItem) return i;
+        }
+        return -1;
     }
 
     private static int findHotbarItem(net.minecraft.entity.player.PlayerEntity player, net.minecraft.item.Item item) {
@@ -1172,6 +1266,17 @@ public class XukashBotClient implements ClientModInitializer {
         walkPathIndex = 0;
         pvpAttackDelay = 0;
         pvpJumpDelay = 0;
+        pvpComboStep = 0;
+        pvpStrafeTicks = 0;
+        pvpPrePotionPending = true;
+        pvpPrePotionTicks = 0;
+        pvpPotionSlot = -1;
+        pvpSwordSlot = -1;
+        pvpPearlTicks = 0;
+        pvpPearlCooldown = 0;
+        pvpEating = false;
+        pvpEatStarted = false;
+        pvpEatingSlot = -1;
         pvpYawVelocity = 0.0F;
         pvpPitchVelocity = 0.0F;
         release();
