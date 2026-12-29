@@ -501,7 +501,7 @@ public class XukashBotClient implements ClientModInitializer {
                     setBotKey(client.options.useKey, false);
                     if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
                 }
-            } else if (health <= 7.0F && pvpPearlCooldown == 0) {
+            } else if (health <= 9.0F && pvpPearlCooldown == 0) {
                 int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
                 if (pearlSlot >= 0) {
                     player.getInventory().setSelectedSlot(pearlSlot);
