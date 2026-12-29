@@ -494,10 +494,7 @@ public class XukashBotClient implements ClientModInitializer {
                 farmerBreakingTarget = cropHit;
             }
             client.interactionManager.updateBlockBreakingProgress(cropHit, cropSide);
-            if (farmerSwingTicks-- <= 0) {
-                player.swingHand(Hand.MAIN_HAND);
-                farmerSwingTicks = 3;
-            }
+            player.swingHand(Hand.MAIN_HAND);
         } else {
             setBotKey(client.options.attackKey, false);
             stopFarmerBreaking(client);
