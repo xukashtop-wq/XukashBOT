@@ -89,6 +89,9 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pvpObservedPearlId = -1;
     private static boolean pvpKnockbackEatPending = false;
     private static int pvpKnockbackCooldown = 0;
+    private static boolean pvpLowHealthRecovery = false;
+    private static boolean pvpLowHealthTriggered = false;
+    private static boolean pvpLowHealthPearlThrown = false;
     private static final List<BlockPos> pvpPath = new ArrayList<>();
     private static int pvpPathIndex = 0;
     private static int pvpPathScanTicks = 0;
@@ -381,6 +384,15 @@ public class XukashBotClient implements ClientModInitializer {
 
         float health = player.getHealth();
         int food = player.getHungerManager().getFoodLevel();
+        if (health >= 5.0F) pvpLowHealthTriggered = false;
+        if (health < 5.0F && !pvpLowHealthTriggered) {
+            pvpLowHealthTriggered = true;
+            pvpLowHealthRecovery = true;
+            pvpLowHealthPearlThrown = false;
+            pvpEating = false;
+            pvpEatStarted = false;
+            pvpEatingSlot = -1;
+        }
 
         // Before the first engagement, drink a regular (drinkable) potion from the hotbar.
         if (pvpPrePotionPending) {
@@ -615,6 +627,77 @@ public class XukashBotClient implements ClientModInitializer {
         if (Math.abs(pitchError) < 0.18F && Math.abs(pvpPitchVelocity) < 0.10F) pvpPitchVelocity = 0.0F;
         player.setYaw(player.getYaw() + pvpYawVelocity);
         player.setPitch(Math.max(-35.0F, Math.min(35.0F, player.getPitch() + pvpPitchVelocity)));
+
+        // Critical-health recovery: below 5 HP, escape until a pearl is ready,
+        // throw it away from the opponent, eat a golden apple, then resume pursuit.
+        if (pvpLowHealthRecovery) {
+            float escapeYaw = wantedYaw + 180.0F;
+            float escapeError = wrapDegrees(escapeYaw - player.getYaw());
+            float escapeStep = clampTurn(escapeError * 0.34F, 10.0F);
+            player.setYaw(player.getYaw() + escapeStep);
+            pvpYawVelocity = escapeStep;
+            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.8F));
+
+            if (!pvpLowHealthPearlThrown && pvpPearlCooldown == 0 && pvpPearlTicks == 0) {
+                int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+                if (pearlSlot >= 0) {
+                    player.getInventory().setSelectedSlot(pearlSlot);
+                    setBotKey(client.options.useKey, true);
+                    pvpPearlTicks = 3;
+                    pvpPearlCooldown = 100;
+                    pvpLowHealthPearlThrown = true;
+                } else {
+                    pvpLowHealthPearlThrown = true;
+                }
+            }
+
+            if (pvpPearlTicks > 0) {
+                pvpPearlTicks--;
+                setBotKey(client.options.useKey, pvpPearlTicks > 0);
+                if (pvpPearlTicks == 0) setBotKey(client.options.useKey, false);
+            }
+
+            if (pvpLowHealthPearlThrown && pvpPearlTicks == 0 && !pvpEating) {
+                int appleSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+                if (appleSlot < 0) appleSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+                if (appleSlot >= 0) {
+                    player.getInventory().setSelectedSlot(appleSlot);
+                    pvpEating = true;
+                    pvpEatStarted = false;
+                    pvpEatingSlot = appleSlot;
+                } else {
+                    pvpLowHealthRecovery = false;
+                    pvpRetreatLocked = false;
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                }
+            }
+
+            if (pvpEating) {
+                if (player.isUsingItem()) pvpEatStarted = true;
+                if (pvpEatStarted && !player.isUsingItem()) {
+                    pvpEating = false;
+                    pvpEatStarted = false;
+                    pvpEatingSlot = -1;
+                    pvpLowHealthRecovery = false;
+                    pvpRetreatLocked = false;
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                    setBotKey(client.options.useKey, false);
+                } else {
+                    setBotKey(client.options.useKey, true);
+                }
+            } else if (pvpPearlTicks == 0) {
+                setBotKey(client.options.useKey, false);
+            }
+
+            setBotKey(client.options.forwardKey, true);
+            setBotKey(client.options.backKey, false);
+            setBotKey(client.options.leftKey, false);
+            setBotKey(client.options.rightKey, false);
+            setBotKey(client.options.sprintKey, true);
+            setBotKey(client.options.jumpKey, false);
+            setBotKey(client.options.attackKey, false);
+            return;
+        }
 
         // A low-health escape is a continuous action: pearl first, then eat while sprinting away.
         if (retreat) {
@@ -1561,6 +1644,9 @@ public class XukashBotClient implements ClientModInitializer {
         pvpPreSplashPending = true;
         pvpPreSplashTicks = 0;
         pvpRetreatLocked = false;
+        pvpLowHealthRecovery = false;
+        pvpLowHealthTriggered = false;
+        pvpLowHealthPearlThrown = false;
         pvpPath.clear();
         pvpPathIndex = 0;
         pvpPathScanTicks = 0;
