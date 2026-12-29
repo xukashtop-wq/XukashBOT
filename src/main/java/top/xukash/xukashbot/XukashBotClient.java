@@ -169,7 +169,16 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Aim a little farther along the route, rather than snapping the camera
         // toward every adjacent grid cell. This prevents left-right micro-corrections.
-        int lookAhead = Math.min(walkPathIndex + 1, walkPath.size() - 1);
+        int lookAhead = walkPathIndex;
+        double previewDistance = Math.hypot(
+                walkPath.get(walkPathIndex).getX() + 0.5 - player.getX(),
+                walkPath.get(walkPathIndex).getZ() + 0.5 - player.getZ());
+        while (lookAhead + 1 < walkPath.size() && previewDistance < 4.5) {
+            BlockPos a = walkPath.get(lookAhead);
+            BlockPos b = walkPath.get(lookAhead + 1);
+            previewDistance += Math.hypot(b.getX() - a.getX(), b.getZ() - a.getZ());
+            lookAhead++;
+        }
         BlockPos target = walkPath.get(lookAhead);
         BlockPos next = walkPath.get(walkPathIndex);
         double dx = target.getX() + 0.5 - player.getX();
@@ -198,10 +207,10 @@ public class XukashBotClient implements ClientModInitializer {
             return;
         }
 
-        // Angular acceleration/deceleration: avoid an instant fixed-rate turn
-        // that overshoots waypoints and creates a left-right oscillation.
-        float wantedYawSpeed = clampTurn(yawError * 0.20F, 4.2F);
-        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.58F);
+        // Faster anticipatory steering: the route target is selected up to
+        // 4.5 blocks ahead, so the bot begins turning before reaching a wall.
+        float wantedYawSpeed = clampTurn(yawError * 0.30F, 7.0F);
+        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 1.15F);
         if (Math.abs(yawError) < 0.45F && Math.abs(walkYawVelocity) < 0.35F) {
             walkYawVelocity = 0.0F;
         }
@@ -222,8 +231,17 @@ public class XukashBotClient implements ClientModInitializer {
         // Rotate first on sharp corners, then walk forward. Never add random
         // strafing or random yaw offsets while a valid waypoint path exists.
         boolean facingRoute = Math.abs(yawError) < 78.0F;
-        // Keep moving through ordinary bends; only pause for a near U-turn.
-        setBotKey(client.options.forwardKey, Math.abs(yawError) < 82.0F || climbing);
+        // If the corridor ahead is blocked and the route still points forward,
+        // rebuild immediately so BFS selects a real detour around the obstacle.
+        if (Math.abs(yawError) < 35.0F && isImmediateRouteBlocked(client, player.getYaw())) {
+            walkPath.clear();
+            walkPathIndex = 0;
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+            return;
+        }
+        // Keep moving through ordinary bends; pause only for a sharp corner.
+        setBotKey(client.options.forwardKey, Math.abs(yawError) < 100.0F || climbing);
         setBotKey(client.options.backKey, false);
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
@@ -343,15 +361,20 @@ public class XukashBotClient implements ClientModInitializer {
         double dx = to.getX() - from.getX();
         double dz = to.getZ() - from.getZ();
         double distance = Math.hypot(dx, dz);
-        int samples = Math.max(2, (int)Math.ceil(distance * 3.0));
+        int samples = Math.max(2, (int)Math.ceil(distance * 4.0));
         int previousY = from.getY();
         for (int i = 1; i <= samples; i++) {
             double t = (double)i / samples;
             int x = (int)Math.floor(from.getX() + 0.5 + dx * t);
             int z = (int)Math.floor(from.getZ() + 0.5 + dz * t);
-            BlockPos feet = new BlockPos(x, to.getY(), z);
-            if (!isWalkableFeet(client, feet)) return false;
-            if (Math.abs(feet.getY() - previousY) > 1) return false;
+            int expectedY = (int)Math.round(from.getY() + (to.getY() - from.getY()) * t);
+            BlockPos feet = new BlockPos(x, expectedY, z);
+            boolean valid = isWalkableFeet(client, feet);
+            if (!valid && isWalkableFeet(client, feet.up())) {
+                feet = feet.up();
+                valid = true;
+            }
+            if (!valid || Math.abs(feet.getY() - previousY) > 1) return false;
             previousY = feet.getY();
         }
         return true;
@@ -430,11 +453,17 @@ public class XukashBotClient implements ClientModInitializer {
         var player = client.player;
         double radians = Math.toRadians(yaw);
         double dx = -Math.sin(radians), dz = Math.cos(radians);
-        for (double step : new double[]{0.75, 1.15, 1.65}) {
+        // Probe a full five-block corridor, including the player's shoulder width.
+        for (double step : new double[]{1.0, 2.0, 3.0, 4.0, 5.0}) {
             double px = player.getX() + dx * step;
             double pz = player.getZ() + dz * step;
             BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
             if (!isWalkableFeet(client, feet)) return true;
+            double sideX = Math.cos(radians) * 0.32;
+            double sideZ = Math.sin(radians) * 0.32;
+            BlockPos left = BlockPos.ofFloored(px + sideX, player.getY(), pz + sideZ);
+            BlockPos right = BlockPos.ofFloored(px - sideX, player.getY(), pz - sideZ);
+            if (!isWalkableFeet(client, left) || !isWalkableFeet(client, right)) return true;
         }
         return false;
     }
@@ -477,8 +506,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerWarpTicks--;
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.sprintKey, false);
-            setBotKey(client.options.attackKey, false);
-            if (minerWarpTicks == 0) {
+                if (minerWarpTicks == 0) {
                 minerCenter = player.getBlockPos().toImmutable();
                 minerTarget = null;
                 minerScanTicks = 10;
@@ -501,8 +529,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerStatus = "ИНВЕНТАРЬ ЗАПОЛНЕН";
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.sprintKey, false);
-            setBotKey(client.options.attackKey, false);
-            setBotKey(client.options.jumpKey, false);
+                setBotKey(client.options.jumpKey, false);
             return;
         }
 
@@ -511,8 +538,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerStatus = "НЕТ КИРКИ В ПАНЕЛИ";
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.sprintKey, false);
-            setBotKey(client.options.attackKey, false);
-            minerTarget = null;
+                minerTarget = null;
             return;
         }
         player.getInventory().selectedSlot = pickaxeSlot;
@@ -523,8 +549,7 @@ public class XukashBotClient implements ClientModInitializer {
             setBotKey(client.options.forwardKey, true);
             setBotKey(client.options.sprintKey, false);
             setBotKey(client.options.jumpKey, false);
-            setBotKey(client.options.attackKey, false);
-            return;
+                return;
         }
 
         if (minerTarget != null) {
@@ -534,8 +559,7 @@ public class XukashBotClient implements ClientModInitializer {
                 stopMinerBreaking(client);
                 minerTarget = null;
                 minerScanTicks = 2;
-                setBotKey(client.options.attackKey, false);
-            } else {
+                    } else {
                 double dx = minerTarget.getX() + 0.5 - player.getX();
                 double dz = minerTarget.getZ() + 0.5 - player.getZ();
                 double horizontal = Math.hypot(dx, dz);
@@ -543,8 +567,7 @@ public class XukashBotClient implements ClientModInitializer {
                 if (distance > 4.25 || horizontal > 3.85) {
                     stopMinerBreaking(client);
                     minerStatus = "ИДУ К БЛОКУ " + Registries.BLOCK.getId(state.getBlock()).getPath();
-                    setBotKey(client.options.attackKey, false);
-                    steerMinerToward(client, minerTarget);
+                                steerMinerToward(client, minerTarget);
                     return;
                 }
 
@@ -583,15 +606,12 @@ public class XukashBotClient implements ClientModInitializer {
                         player.swingHand(Hand.MAIN_HAND);
                         minerSwingTicks = 5;
                     }
-                    setBotKey(client.options.attackKey, false);
-                } else if (hit != null) {
+                            } else if (hit != null) {
                     // Continue settling the view smoothly before starting the break animation.
-                    setBotKey(client.options.attackKey, false);
-                    minerStatus = "НАВОДКА НА БЛОК";
+                                minerStatus = "НАВОДКА НА БЛОК";
                 } else {
                     stopMinerBreaking(client);
-                    setBotKey(client.options.attackKey, false);
-                    minerTarget = null;
+                                minerTarget = null;
                     minerScanTicks = 5;
                 }
                 return;
@@ -600,7 +620,6 @@ public class XukashBotClient implements ClientModInitializer {
 
         setBotKey(client.options.forwardKey, false);
         setBotKey(client.options.sprintKey, false);
-        setBotKey(client.options.attackKey, false);
         if (minerScanTicks > 0) {
             minerScanTicks--;
             return;
@@ -614,8 +633,7 @@ public class XukashBotClient implements ClientModInitializer {
             if (regenerationFinished && minerWarpCooldownTicks == 0) {
                 setBotKey(client.options.forwardKey, false);
                 setBotKey(client.options.sprintKey, false);
-                setBotKey(client.options.attackKey, false);
-                client.player.networkHandler.sendChatCommand("warp mine");
+                        client.player.networkHandler.sendChatCommand("warp mine");
                 minerWarpTicks = 80;
                 minerWarpCooldownTicks = 200;
                 minerCenter = null;
@@ -806,7 +824,9 @@ public class XukashBotClient implements ClientModInitializer {
                     boolean ore = id.contains("ore") || id.equals("ancient_debris");
                     double score = distance - (ore ? 4.0 : 0.0);
 
-                    if (raycastMinerTarget(client, pos) == null) score += 1.5;
+                    // Never lock onto a block hidden behind another block:
+                    // the mining loop cannot break it and used to get stuck retrying it.
+                    if (raycastMinerTarget(client, pos) == null) continue;
                     if (horizontal > 4.0) {
                         float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
                         if (minerPathScore(client, direction, direction) < 0) score += 50.0;
