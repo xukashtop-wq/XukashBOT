@@ -7,46 +7,43 @@ import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 620;
-    private static final int PANEL_HEIGHT = 450;
+    private static final int PANEL_WIDTH = 560;
+    private static final int PANEL_HEIGHT = 390;
 
     public BotScreen() {
         super(Text.literal("BOT FARM"));
     }
 
-    private int panelWidth() { return Math.min(PANEL_WIDTH, Math.max(300, width - 24)); }
+    private int panelWidth() { return Math.min(PANEL_WIDTH, Math.max(280, width - 24)); }
+    private int panelHeight() { return Math.min(PANEL_HEIGHT, Math.max(260, height - 16)); }
     private int panelX() { return (width - panelWidth()) / 2; }
-    private int panelY() { return Math.max(8, (height - PANEL_HEIGHT) / 2); }
-    private int contentX() { return panelX() + 154; }
-    private int contentWidth() { return panelWidth() - 174; }
+    private int panelY() { return (height - panelHeight()) / 2; }
+    private int contentX() { return panelX() + 140; }
+    private int contentWidth() { return panelWidth() - 156; }
 
     @Override
     protected void init() {
         clearChildren();
         int x = contentX();
         int w = contentWidth();
-        int y = panelY() + 310;
-        int gap = 10;
+        int gap = 8;
         int half = (w - gap) / 2;
+        int y = panelY() + 245;
 
-        addDrawableChild(new CrateButton(x, y, half, 38,
+        addDrawableChild(new CrateButton(x, y, half, 32,
             XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ ХОДЬБУ" : "▶  ЗАПУСТИТЬ ХОДЬБУ",
             () -> { XukashBotClient.toggleEnabled(); refresh(); }, true));
-
-        addDrawableChild(new CrateButton(x + half + gap, y, half, 38,
+        addDrawableChild(new CrateButton(x + half + gap, y, half, 32,
             XukashBotClient.minerEnabled() ? "■  ОСТАНОВИТЬ ШАХТЁРА" : "⛏  ЗАПУСТИТЬ ШАХТЁРА",
             () -> { XukashBotClient.toggleMiner(); refresh(); }, true));
 
-        addDrawableChild(new CrateButton(x, y + 44, half, 34,
+        addDrawableChild(new CrateButton(x, y + 39, half, 30,
             "ТРОПИНКИ  ·  " + (XukashBotClient.trailFollowing() ? "ВКЛ" : "ВЫКЛ"),
             () -> { XukashBotClient.toggleTrailFollowing(); refresh(); }, false));
-
-        addDrawableChild(new CrateButton(x + half + gap, y + 50, half, 34,
+        addDrawableChild(new CrateButton(x + half + gap, y + 39, half, 30,
             "СПРИНТ  ·  " + (XukashBotClient.sprintEnabled() ? "ВКЛ" : "ВЫКЛ"),
             () -> { XukashBotClient.toggleSprint(); refresh(); }, false));
-
-        addDrawableChild(new CrateButton(x, y + 88, w, 34,
-            "ЗАКРЫТЬ МЕНЮ", this::close, false));
+        addDrawableChild(new CrateButton(x, y + 76, w, 30, "ЗАКРЫТЬ МЕНЮ", this::close, false));
     }
 
     private void refresh() {
@@ -56,78 +53,59 @@ public class BotScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context, mouseX, mouseY, delta);
+        int x = panelX(), y = panelY(), w = panelWidth(), h = panelHeight();
+        int right = x + w, bottom = y + h, side = x + 126;
+        int mainX = contentX(), mainW = contentWidth();
 
-        int x = panelX();
-        int y = panelY();
-        int w = panelWidth();
-        int right = x + w;
-        int bottom = y + PANEL_HEIGHT;
-        int side = x + 140;
-        int mainX = contentX();
-        int mainW = contentWidth();
-
-        // Crate-inspired graphite dashboard with gold trim and clear module cards.
-        context.fill(x - 4, y - 4, right + 4, bottom + 4, 0xFF080B10);
-        context.fill(x - 2, y - 2, right + 2, bottom + 2, 0xFFC49A58);
+        context.fill(x - 3, y - 3, right + 3, bottom + 3, 0xFF080B10);
+        context.fill(x - 1, y - 1, right + 1, bottom + 1, 0xFFC49A58);
         context.fill(x, y, right, bottom, 0xFF171D27);
-        context.fill(x, y, right, y + 72, 0xFF10151E);
-        context.fill(x, y + 70, right, y + 73, 0xFFC49A58);
-        context.fill(x, y + 73, side, bottom, 0xFF111720);
-        context.fill(side - 1, y + 73, side + 1, bottom, 0xFF303A49);
+        context.fill(x, y, right, y + 58, 0xFF10151E);
+        context.fill(x, y + 56, right, y + 59, 0xFFC49A58);
+        context.fill(x, y + 59, side, bottom, 0xFF111720);
+        context.fill(side - 1, y + 59, side + 1, bottom, 0xFF303A49);
 
-        // Brand header
-        context.drawText(textRenderer, "♛", x + 18, y + 17, 0xFFE0B65F, true);
-        context.drawText(textRenderer, "BOT FARM", x + 48, y + 14, 0xFFF4E8D2, true);
-        context.drawText(textRenderer, "ТВОЙ ПОМОЩНИК В ИГРЕ", x + 49, y + 37, 0xFF9BA8B8, false);
-        context.fill(right - 178, y + 17, right - 58, y + 54, 0xFF202A36);
-        context.drawText(textRenderer, "●", right - 166, y + 29, 0xFF69C88C, true);
+        context.drawText(textRenderer, "♛", x + 15, y + 13, 0xFFE0B65F, true);
+        context.drawText(textRenderer, "BOT FARM", x + 42, y + 10, 0xFFF4E8D2, true);
+        context.drawText(textRenderer, "ТВОЙ ПОМОЩНИК В ИГРЕ", x + 43, y + 31, 0xFF9BA8B8, false);
+        context.fill(right - 150, y + 12, right - 14, y + 44, 0xFF202A36);
+        context.drawText(textRenderer, "●", right - 139, y + 23, 0xFF69C88C, true);
         context.drawText(textRenderer,
             (XukashBotClient.enabled() || XukashBotClient.minerEnabled()) ? "АКТИВЕН" : "ВЫКЛЮЧЕН",
-            right - 151, y + 29, 0xFFE0E6ED, false);
-        context.fill(right - 48, y + 17, right - 16, y + 54, 0xFF283342);
-        context.drawCenteredTextWithShadow(textRenderer, "⚙", right - 32, y + 29, 0xFFE1BC78);
+            right - 124, y + 23, 0xFFE0E6ED, false);
 
-        // Sidebar navigation
-        context.drawText(textRenderer, "МОДУЛИ", x + 16, y + 91, 0xFFE1BC78, true);
-        drawNav(context, x + 12, y + 112, 116, "⌂  Главная", true);
-        drawNav(context, x + 12, y + 151, 116, "⛏  Шахтёр", false);
-        drawNav(context, x + 12, y + 190, 116, "♣  Ферма", false);
-        drawNav(context, x + 12, y + 229, 116, "⚙  Настройки", false);
-        drawNav(context, x + 12, y + 268, 116, "ⓘ  Инфо", false);
-        context.drawText(textRenderer, "BOT FARM  ·  1.21.4", x + 14, bottom - 25, 0xFF738193, false);
+        context.drawText(textRenderer, "МОДУЛИ", x + 14, y + 75, 0xFFE1BC78, true);
+        drawNav(context, x + 10, y + 94, 106, "⌂  Главная", true);
+        drawNav(context, x + 10, y + 131, 106, "⛏  Шахтёр", false);
+        drawNav(context, x + 10, y + 168, 106, "♣  Ферма", false);
+        drawNav(context, x + 10, y + 205, 106, "⚙  Настройки", false);
+        context.drawText(textRenderer, "1.21.4", x + 14, bottom - 20, 0xFF738193, false);
 
-        // Main content title and status
-        context.drawText(textRenderer, "ПАНЕЛЬ УПРАВЛЕНИЯ", mainX, y + 91, 0xFFF0F3F7, true);
-        context.drawText(textRenderer, "Выбери режим работы бота", mainX, y + 108, 0xFF98A5B5, false);
+        context.drawText(textRenderer, "ПАНЕЛЬ УПРАВЛЕНИЯ", mainX, y + 75, 0xFFF0F3F7, true);
+        context.drawText(textRenderer, "Выбери режим работы бота", mainX, y + 92, 0xFF98A5B5, false);
 
-        int cardTop = y + 130;
-        int gap = 10;
-        int cardW = (mainW - gap) / 2;
-        drawModuleCard(context, mainX, cardTop, cardW, 92, "ХОДЬБА",
-            "Самостоятельное движение", "Обход препятствий и тропинки",
+        int cardTop = y + 111, gap = 8, cardW = (mainW - gap) / 2;
+        drawModuleCard(context, mainX, cardTop, cardW, 68, "ХОДЬБА",
+            "Самостоятельное движение", "Обход препятствий",
             XukashBotClient.enabled() ? "АКТИВЕН" : "ГОТОВ",
             XukashBotClient.enabled() ? 0xFF8DD9A9 : 0xFFB7C2CF, 0xFFBE9656);
-        drawModuleCard(context, mainX + cardW + gap, cardTop, cardW, 92, "ШАХТЁР",
+        drawModuleCard(context, mainX + cardW + gap, cardTop, cardW, 68, "ШАХТЁР",
             "Камень и руды в шахте", XukashBotClient.minerStatus(),
             XukashBotClient.minerEnabled() ? "АКТИВЕН" : "ГОТОВ",
             XukashBotClient.minerEnabled() ? 0xFF8DD9A9 : 0xFFB7C2CF, 0xFFBE9656);
 
-        int farmTop = cardTop + 102;
-        drawModuleCard(context, mainX, farmTop, mainW, 70, "ФЕРМА",
-            "Сбор культур и сдача урожая NPC", "Автоматическая продажа позже", "В ПЛАНАХ",
-            0xFFE1BC78, 0xFF465465);
-
-        
-
+        drawModuleCard(context, mainX, cardTop + 76, mainW, 48, "ФЕРМА",
+            "Сбор культур и сдача урожая NPC", "Модуль будет добавлен позже",
+            "В ПЛАНАХ", 0xFFE1BC78, 0xFF465465);
         super.render(context, mouseX, mouseY, delta);
     }
 
     private void drawNav(DrawContext context, int x, int y, int w, String label, boolean selected) {
         int edge = selected ? 0xFFD4A94F : 0xFF303A49;
         int fill = selected ? 0xFF49391F : 0xFF202936;
-        context.fill(x, y, x + w, y + 32, edge);
-        context.fill(x + 1, y + 1, x + w - 1, y + 31, fill);
-        context.drawText(textRenderer, label, x + 10, y + 11,
+        context.fill(x, y, x + w, y + 30, edge);
+        context.fill(x + 1, y + 1, x + w - 1, y + 29, fill);
+        context.drawText(textRenderer, label, x + 8, y + 10,
             selected ? 0xFFFFE5A8 : 0xFFB9C3CF, false);
     }
 
@@ -137,10 +115,10 @@ public class BotScreen extends Screen {
         context.fill(x, y, x + w, y + h, 0xFF0D121A);
         context.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF222B38);
         context.fill(x + 1, y + 1, x + 4, y + h - 1, accent);
-        context.drawText(textRenderer, title, x + 12, y + 9, 0xFFF2E5CE, true);
-        context.drawText(textRenderer, line1, x + 12, y + 27, 0xFFCFD7E1, false);
-        context.drawText(textRenderer, line2, x + 12, y + 42, 0xFF96A3B3, false);
-        context.drawText(textRenderer, status, x + 12, y + h - 16, statusColor, true);
+        context.drawText(textRenderer, title, x + 10, y + 7, 0xFFF2E5CE, true);
+        context.drawText(textRenderer, line1, x + 10, y + 23, 0xFFCFD7E1, false);
+        context.drawText(textRenderer, line2, x + 10, y + 37, 0xFF96A3B3, false);
+        context.drawText(textRenderer, status, x + 10, y + h - 14, statusColor, true);
     }
 
     private final class CrateButton extends PressableWidget {
