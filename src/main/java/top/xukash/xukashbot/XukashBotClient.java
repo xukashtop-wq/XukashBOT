@@ -168,7 +168,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int findFoodSlot(net.minecraft.entity.player.PlayerEntity player) {
         for (int i = 0; i < 9; i++) {
             var stack = player.getInventory().getStack(i);
-            if (stack.isFood() && !stack.isOf(net.minecraft.item.Items.ROTTEN_FLESH)
+            if (stack.getItem().getFoodComponent() != null && !stack.isOf(net.minecraft.item.Items.ROTTEN_FLESH)
                     && !stack.isOf(net.minecraft.item.Items.SPIDER_EYE)
                     && !stack.isOf(net.minecraft.item.Items.POISONOUS_POTATO)) return i;
         }
