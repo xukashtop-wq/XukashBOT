@@ -1,6 +1,5 @@
 package top.xukash.xukashbot;
 
-import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
@@ -99,17 +98,17 @@ public class BotScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
-        if (click.button() == 0) {
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
             int px = panelX();
             int py = panelY();
             int left = px + 17;
             int right = px + PANEL_WIDTH - 17;
 
-            if (click.x() >= left && click.x() <= right) {
+            if (mouseX >= left && mouseX <= right) {
                 for (int i = 0; i < 4; i++) {
                     int top = py + 88 + i * (CARD_HEIGHT + CARD_GAP);
-                    if (click.y() >= top && click.y() <= top + CARD_HEIGHT) {
+                    if (mouseY >= top && mouseY <= top + CARD_HEIGHT) {
                         switch (i) {
                             case 0 -> XukashBotClient.toggleEnabled();
                             case 1 -> XukashBotClient.toggleMiner();
@@ -124,6 +123,6 @@ public class BotScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(click, doubled);
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 }
