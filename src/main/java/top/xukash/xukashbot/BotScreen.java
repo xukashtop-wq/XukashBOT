@@ -6,7 +6,7 @@ import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
     private static final int PANEL_WIDTH = 520;
-    private static final int PANEL_HEIGHT = 390;
+    private static final int PANEL_HEIGHT = 420;
     private static final int CARD_HEIGHT = 54;
     private static final int CARD_GAP = 10;
 
