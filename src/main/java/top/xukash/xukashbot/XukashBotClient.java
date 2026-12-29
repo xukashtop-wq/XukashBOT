@@ -74,6 +74,11 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pvpSwordSlot = -1;
     private static int pvpPearlTicks = 0;
     private static int pvpPearlCooldown = 0;
+    private static int pvpChasePearlTicks = 0;
+    private static int pvpChasePearlCooldown = 0;
+    private static int pvpTrackedTargetId = -1;
+    private static double pvpLastTargetX, pvpLastTargetY, pvpLastTargetZ;
+    private static boolean pvpHasLastTargetPosition = false;
     private static boolean pvpEating = false;
     private static boolean pvpEatStarted = false;
     private static int pvpEatingSlot = -1;
@@ -337,6 +342,15 @@ public class XukashBotClient implements ClientModInitializer {
         if (pvpAttackDelay > 0) pvpAttackDelay--;
         if (pvpJumpDelay > 0) pvpJumpDelay--;
         if (pvpPearlCooldown > 0) pvpPearlCooldown--;
+        if (pvpChasePearlCooldown > 0) pvpChasePearlCooldown--;
+        if (pvpChasePearlTicks > 0) {
+            pvpChasePearlTicks--;
+            setBotKey(client.options.useKey, pvpChasePearlTicks > 0);
+            if (pvpChasePearlTicks == 0 && pvpSwordSlot >= 0) {
+                setBotKey(client.options.useKey, false);
+                player.getInventory().setSelectedSlot(pvpSwordSlot);
+            }
+        }
 
         float health = player.getHealth();
         int food = player.getHungerManager().getFoodLevel();
@@ -397,6 +411,35 @@ public class XukashBotClient implements ClientModInitializer {
         double dz = target.getZ() - player.getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         double distance = Math.sqrt(nearestSq);
+
+        // Detect a sudden opponent teleport (commonly an ender-pearl escape).
+        // Throw our pearl toward the newly observed target position, then resume pursuit.
+        if (pvpTrackedTargetId != target.getId()) {
+            pvpTrackedTargetId = target.getId();
+            pvpLastTargetX = target.getX();
+            pvpLastTargetY = target.getY();
+            pvpLastTargetZ = target.getZ();
+            pvpHasLastTargetPosition = true;
+        } else if (pvpHasLastTargetPosition) {
+            double targetJump = Math.sqrt(
+                    Math.pow(target.getX() - pvpLastTargetX, 2.0D)
+                    + Math.pow(target.getY() - pvpLastTargetY, 2.0D)
+                    + Math.pow(target.getZ() - pvpLastTargetZ, 2.0D));
+            if (targetJump >= 5.5D && distance >= 5.0D && distance <= 32.0D
+                    && player.getHealth() > 7.0F && pvpChasePearlCooldown == 0
+                    && pvpChasePearlTicks == 0 && pvpPearlTicks == 0) {
+                int chasePearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+                if (chasePearlSlot >= 0) {
+                    player.getInventory().setSelectedSlot(chasePearlSlot);
+                    setBotKey(client.options.useKey, true);
+                    pvpChasePearlTicks = 4;
+                    pvpChasePearlCooldown = 100;
+                }
+            }
+            pvpLastTargetX = target.getX();
+            pvpLastTargetY = target.getY();
+            pvpLastTargetZ = target.getZ();
+        }
 
         boolean retreat = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
@@ -502,6 +545,7 @@ public class XukashBotClient implements ClientModInitializer {
         } else {
             setBotKey(client.options.useKey, false);
         }
+        if (pvpChasePearlTicks > 0) setBotKey(client.options.useKey, true);
 
         // Keep combo pressure at normal melee reach. Critical styles use a tighter
         // spacing window, but never sacrifice target tracking to slow camera easing.
@@ -1282,6 +1326,10 @@ public class XukashBotClient implements ClientModInitializer {
         pvpSwordSlot = -1;
         pvpPearlTicks = 0;
         pvpPearlCooldown = 0;
+        pvpChasePearlTicks = 0;
+        pvpChasePearlCooldown = 0;
+        pvpTrackedTargetId = -1;
+        pvpHasLastTargetPosition = false;
         pvpEating = false;
         pvpEatStarted = false;
         pvpEatingSlot = -1;
