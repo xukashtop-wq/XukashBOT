@@ -446,6 +446,21 @@ public class XukashBotClient implements ClientModInitializer {
             minerCenter = player.getBlockPos().toImmutable();
         }
 
+        boolean inventoryFull = true;
+        for (var stack : player.getInventory().main) {
+            if (stack.isEmpty()) { inventoryFull = false; break; }
+        }
+        if (inventoryFull) {
+            stopMinerBreaking(client);
+            minerTarget = null;
+            minerStatus = "ИНВЕНТАРЬ ЗАПОЛНЕН";
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.attackKey, false);
+            setBotKey(client.options.jumpKey, false);
+            return;
+        }
+
         int pickaxeSlot = findPickaxeSlot(player);
         if (pickaxeSlot < 0) {
             minerStatus = "НЕТ КИРКИ В ПАНЕЛИ";
@@ -545,7 +560,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerScanTicks--;
             return;
         }
-        minerScanTicks = 3;
+        minerScanTicks = 8;
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
             minerStatus = "ИЩУ РЕСУРСЫ И ПРОКЛАДЫВАЮ ПУТЬ";
@@ -765,6 +780,12 @@ public class XukashBotClient implements ClientModInitializer {
 
     public static void toggleMiner() {
         minerEnabled = !minerEnabled;
+        if (minerEnabled) {
+            enabled = false;
+            walkPath.clear();
+            walkPathIndex = 0;
+            walkYawVelocity = 0.0F;
+        }
         minerTarget = null;
         stopMinerBreaking(MinecraftClient.getInstance());
         minerCenter = null;
@@ -895,7 +916,14 @@ public class XukashBotClient implements ClientModInitializer {
 
     public static void toggleEnabled() {
         enabled = !enabled;
-        if (enabled) { minerEnabled = false; minerTarget = null; }
+        if (enabled) {
+            minerEnabled = false;
+            stopMinerBreaking(MinecraftClient.getInstance());
+            minerTarget = null;
+            minerWarpTicks = 0;
+            minerYawVelocity = 0.0F;
+            minerPitchVelocity = 0.0F;
+        }
         if (!enabled) release();
         turning = false;
         avoidingObstacle = false;
