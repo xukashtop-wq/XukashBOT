@@ -34,6 +34,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static KeyBinding menuKey;
     private static boolean enabled = false;
     private static boolean sprintEnabled = true;
+    private static boolean pvpEnabled = false;
+    private static int pvpAttackDelay = 0;
+    private static int pvpJumpDelay = 0;
+    private static int pvpUseDelay = 0;
     private static final Random RANDOM = new Random();
 
     private static float targetYaw;
@@ -72,17 +76,104 @@ public class XukashBotClient implements ClientModInitializer {
             while (menuKey.wasPressed()) client.setScreen(new BotScreen());
 
 
-            if (!enabled || client.player == null || client.world == null || client.currentScreen != null) {
-                if (!enabled || client.player == null || client.currentScreen != null) release();
+            if (client.player == null || client.world == null || client.currentScreen != null) {
+                if (client.player == null || client.currentScreen != null) release();
                 return;
             }
-
-            tickAutonomousWalker(client);
-            return;
+            if (pvpEnabled) { tickPvp(client); return; }
+            if (enabled) tickAutonomousWalker(client); else release();
         });
     }
 
 
+
+    private static void tickPvp(MinecraftClient client) {
+        var player = client.player;
+        if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
+        if (pvpAttackDelay > 0) pvpAttackDelay--;
+        if (pvpJumpDelay > 0) pvpJumpDelay--;
+        if (pvpUseDelay > 0) pvpUseDelay--;
+
+        int food = player.getHungerManager().getFoodLevel();
+        float health = player.getHealth();
+        int slot = -1;
+        if (health <= 8.0F) {
+            slot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+            if (slot < 0) slot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+        }
+        if (slot < 0 && food <= 16) slot = findFoodSlot(player);
+        if (slot >= 0) {
+            player.getInventory().setSelectedSlot(slot);
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.attackKey, false);
+            setBotKey(client.options.useKey, true);
+            return;
+        }
+        if (!player.isUsingItem()) setBotKey(client.options.useKey, false);
+
+        net.minecraft.entity.player.PlayerEntity target = null;
+        double nearest = 3.8D * 3.8D;
+        for (var candidate : client.world.getPlayers()) {
+            if (candidate == player || !candidate.isAlive() || candidate.isSpectator()) continue;
+            double distance = player.squaredDistanceTo(candidate);
+            if (distance <= nearest && player.canSee(candidate)) { nearest = distance; target = candidate; }
+        }
+        if (target == null) {
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.backKey, false);
+            setBotKey(client.options.leftKey, false);
+            setBotKey(client.options.rightKey, false);
+            setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.jumpKey, false);
+            setBotKey(client.options.attackKey, false);
+            return;
+        }
+
+        double dx = target.getX() - player.getX();
+        double dy = target.getEyeY() - player.getEyeY();
+        double dz = target.getZ() - player.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+        float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
+        player.setYaw(player.getYaw() + clampTurn(wrapDegrees(wantedYaw - player.getYaw()), 8.0F));
+        player.setPitch(player.getPitch() + clampTurn(wantedPitch - player.getPitch(), 5.0F));
+
+        double distance = Math.sqrt(nearest);
+        setBotKey(client.options.backKey, false);
+        setBotKey(client.options.leftKey, false);
+        setBotKey(client.options.rightKey, false);
+        setBotKey(client.options.forwardKey, distance > 2.85D);
+        setBotKey(client.options.sprintKey, distance > 3.25D);
+        setBotKey(client.options.jumpKey, distance > 2.2D && distance < 3.6D
+                && player.isOnGround() && pvpJumpDelay == 0);
+
+        boolean criticalWindow = !player.isOnGround() && player.fallDistance > 0.0F
+                && !player.isClimbing() && !player.isTouchingWater() && !player.isInLava();
+        boolean inReach = player.squaredDistanceTo(target) <= 3.35D * 3.35D;
+        if (inReach && pvpAttackDelay == 0
+                && (criticalWindow || player.getAttackCooldownProgress(0.5F) >= 0.92F)) {
+            client.interactionManager.attackEntity(player, target);
+            player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+            pvpAttackDelay = criticalWindow ? 7 : 10;
+            if (player.isOnGround()) pvpJumpDelay = 5;
+        }
+    }
+
+    private static int findHotbarItem(net.minecraft.entity.player.PlayerEntity player, net.minecraft.item.Item item) {
+        for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(item)) return i;
+        return -1;
+    }
+
+    private static int findFoodSlot(net.minecraft.entity.player.PlayerEntity player) {
+        for (int i = 0; i < 9; i++) {
+            var stack = player.getInventory().getStack(i);
+            if (stack.isFood() && !stack.isOf(net.minecraft.item.Items.ROTTEN_FLESH)
+                    && !stack.isOf(net.minecraft.item.Items.SPIDER_EYE)
+                    && !stack.isOf(net.minecraft.item.Items.POISONOUS_POTATO)) return i;
+        }
+        return -1;
+    }
 
     /**
      * Local grid path planner for the autonomous walking mode.
@@ -543,6 +634,8 @@ public class XukashBotClient implements ClientModInitializer {
         return !state.getCollisionShape(client.world, pos).isEmpty();
     }
 
+    private static float clampTurn(float value, float limit) { return Math.max(-limit, Math.min(limit, value)); }
+
     private static float wrapDegrees(float angle) {
         angle %= 360.0F;
         if (angle >= 180.0F) angle -= 360.0F;
@@ -551,10 +644,17 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     public static boolean enabled() { return enabled; }
+    public static boolean pvpEnabled() { return pvpEnabled; }
+    public static void togglePvp() {
+        pvpEnabled = !pvpEnabled;
+        if (pvpEnabled) { enabled = false; walkPath.clear(); walkPathIndex = 0; }
+        release();
+    }
     public static boolean sprintEnabled() { return sprintEnabled; }
 
     public static void toggleEnabled() {
         enabled = !enabled;
+        if (enabled) pvpEnabled = false;
         if (!enabled) release();
         turning = false;
         avoidingObstacle = false;
