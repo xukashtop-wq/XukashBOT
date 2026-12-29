@@ -46,7 +46,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static final int MINER_RADIUS = 12;
     // Mine cuboid shifted one block upward: X 36..60, Y 88..105, Z -42..-20.
     private static final int MINE_MIN_X = 36, MINE_MAX_X = 60;
-    private static final int MINE_MIN_Y = 88, MINE_MAX_Y = 105;
+    private static final int MINE_MIN_Y = 87, MINE_MAX_Y = 104;
     private static final int MINE_MIN_Z = -42, MINE_MAX_Z = -20;
     private static int minerEmptyTicks = 0;
     private static int minerRegenSeconds = -1;
@@ -200,9 +200,9 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Angular acceleration/deceleration: avoid an instant fixed-rate turn
         // that overshoots waypoints and creates a left-right oscillation.
-        float wantedYawSpeed = clampTurn(yawError * 0.12F, 2.25F);
-        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.22F);
-        if (Math.abs(yawError) < 0.35F && Math.abs(walkYawVelocity) < 0.28F) {
+        float wantedYawSpeed = clampTurn(yawError * 0.24F, 5.2F);
+        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.68F);
+        if (Math.abs(yawError) < 0.45F && Math.abs(walkYawVelocity) < 0.35F) {
             walkYawVelocity = 0.0F;
         }
         player.setYaw(player.getYaw() + walkYawVelocity);
@@ -221,8 +221,9 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Rotate first on sharp corners, then walk forward. Never add random
         // strafing or random yaw offsets while a valid waypoint path exists.
-        boolean facingRoute = Math.abs(yawError) < 52.0F;
-        setBotKey(client.options.forwardKey, facingRoute || climbing);
+        boolean facingRoute = Math.abs(yawError) < 78.0F;
+        // Keep moving through ordinary bends; only pause for a near U-turn.
+        setBotKey(client.options.forwardKey, Math.abs(yawError) < 118.0F || climbing);
         setBotKey(client.options.backKey, false);
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
@@ -251,7 +252,7 @@ public class XukashBotClient implements ClientModInitializer {
             int distX = current.getX() - start.getX();
             int distZ = current.getZ() - start.getZ();
             double horizontalDistance = Math.hypot(distX, distZ);
-            if (horizontalDistance >= 6.0 && horizontalDistance <= 11.0) {
+            if (horizontalDistance >= 9.0 && horizontalDistance <= 16.0) {
                 goals.add(current);
             }
 
@@ -259,8 +260,8 @@ public class XukashBotClient implements ClientModInitializer {
                 for (int dy : new int[]{0, 1, -1}) {
                     BlockPos next = current.add(dir[0], dy, dir[1]).toImmutable();
                     if (parent.containsKey(next)) continue;
-                    if (Math.abs(next.getX() - start.getX()) > 13
-                            || Math.abs(next.getZ() - start.getZ()) > 13
+                    if (Math.abs(next.getX() - start.getX()) > 18
+                            || Math.abs(next.getZ() - start.getZ()) > 18
                             || Math.abs(next.getY() - start.getY()) > 4) continue;
                     if (!canWalkBetween(client, current, next, dir[0], dir[1])) continue;
                     parent.put(next, current);
@@ -515,8 +516,8 @@ public class XukashBotClient implements ClientModInitializer {
 
                 // Smooth angular acceleration for mining aim, with a lower
                 // terminal speed so the crosshair settles instead of snapping.
-                float desiredYawSpeed = clampTurn(yawError * 0.16F, 2.6F);
-                minerYawVelocity += clampTurn(desiredYawSpeed - minerYawVelocity, 0.28F);
+                float desiredYawSpeed = clampTurn(yawError * 0.24F, 5.0F);
+                minerYawVelocity += clampTurn(desiredYawSpeed - minerYawVelocity, 0.65F);
                 float desiredPitchSpeed = clampTurn(pitchError * 0.18F, 2.0F);
                 minerPitchVelocity += clampTurn(desiredPitchSpeed - minerPitchVelocity, 0.24F);
                 if (Math.abs(yawError) < 0.25F && Math.abs(minerYawVelocity) < 0.22F) minerYawVelocity = 0.0F;
@@ -623,8 +624,8 @@ public class XukashBotClient implements ClientModInitializer {
 
         float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
         float approachError = wrapDegrees(steerYaw - current);
-        float wantedSpeed = clampTurn(approachError * 0.14F, 2.2F);
-        minerYawVelocity += clampTurn(wantedSpeed - minerYawVelocity, 0.24F);
+        float wantedSpeed = clampTurn(approachError * 0.22F, 4.8F);
+        minerYawVelocity += clampTurn(wantedSpeed - minerYawVelocity, 0.62F);
         player.setYaw(current + minerYawVelocity);
         player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
         setBotKey(client.options.forwardKey, true);
