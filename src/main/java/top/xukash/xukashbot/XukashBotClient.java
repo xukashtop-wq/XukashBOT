@@ -608,20 +608,23 @@ public class XukashBotClient implements ClientModInitializer {
 
         double hitRange = criticalMode ? 2.85D : 3.05D;
         boolean inReach = horizontal <= hitRange && Math.abs(dy) <= 2.35D;
-        boolean aimReady = Math.abs(wrapDegrees(wantedYaw - player.getYaw())) <= 9.0F
-                && Math.abs(wantedPitch - player.getPitch()) <= 12.0F;
-        // Combo mode attacks as soon as vanilla cooldown is ready, including while
-        // the opponent is jumping. Critical modes wait for an actual falling crit.
-        boolean shouldAttack = criticalMode ? (validCriticalFall && attackReady) : attackReady;
+        // Do not gate the attack on a narrow camera-angle window: attackEntity()
+        // targets the entity directly, while the server performs its own reach check.
+        // The old aimReady gate could suppress every swing while the target jumped.
+        boolean descending = validCriticalFall && player.getVelocity().y < -0.015D;
+        boolean shouldAttack = criticalMode ? (descending && attackReady) : attackReady;
 
-        if (inReach && aimReady && pvpAttackDelay == 0 && shouldAttack) {
-            // attackEntity sends the actual attack interaction; swingHand supplies
-            // the visible arm swing. A synthetic mouse hold is not required.
+        // Ensure the sword is actually in hand before sending the attack interaction.
+        if (pvpSwordSlot >= 0 && player.getInventory().getSelectedSlot() != pvpSwordSlot) {
+            player.getInventory().setSelectedSlot(pvpSwordSlot);
+        }
+
+        if (inReach && pvpAttackDelay == 0 && shouldAttack && target.isAlive()) {
             client.interactionManager.attackEntity(player, target);
             player.swingHand(Hand.MAIN_HAND);
-            pvpAttackDelay = criticalMode ? 3 : 1;
+            pvpAttackDelay = criticalMode ? 2 : 1;
             pvpComboStep++;
-            if (criticalMode && validCriticalFall) pvpJumpDelay = 5 + RANDOM.nextInt(3);
+            if (criticalMode) pvpJumpDelay = 4 + RANDOM.nextInt(3);
         }
     }
 
