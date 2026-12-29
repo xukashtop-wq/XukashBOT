@@ -362,7 +362,6 @@ public class XukashBotClient implements ClientModInitializer {
         if (!(pointed instanceof net.minecraft.entity.player.PlayerEntity target)
                 || target == player || !target.isAlive() || target.isSpectator()
                 || player.squaredDistanceTo(target) > 9.0D) {
-            setBotKey(client.options.attackKey, false);
             return;
         }
 
