@@ -77,6 +77,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static int walkRepathTicks = 0;
     private static int walkStuckTicks = 0;
     private static int walkJumpTicks = 0;
+    private static float walkYawVelocity = 0.0F;
+    private static int walkPaceTicks = 0;
+    private static float minerYawVelocity = 0.0F;
+    private static float minerPitchVelocity = 0.0F;
 
     private static final float MAX_TURN = 1.15F;
     private static final String GREETING = "! Всем привет, я новичок на сервере";
@@ -194,9 +198,15 @@ public class XukashBotClient implements ClientModInitializer {
             return;
         }
 
-        float turnLimit = Math.abs(yawError) > 55.0F ? 2.8F : 1.65F;
-        player.setYaw(player.getYaw() + clampTurn(yawError, turnLimit));
-        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
+        // Angular acceleration/deceleration: avoid an instant fixed-rate turn
+        // that overshoots waypoints and creates a left-right oscillation.
+        float wantedYawSpeed = clampTurn(yawError * 0.12F, 2.25F);
+        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.22F);
+        if (Math.abs(yawError) < 0.35F && Math.abs(walkYawVelocity) < 0.28F) {
+            walkYawVelocity = 0.0F;
+        }
+        player.setYaw(player.getYaw() + walkYawVelocity);
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.25F));
 
         boolean climbing = player.isClimbing()
                 || isClimbableAt(client, feet)
@@ -217,9 +227,13 @@ public class XukashBotClient implements ClientModInitializer {
         client.options.leftKey.setPressed(false);
         client.options.rightKey.setPressed(false);
         client.options.jumpKey.setPressed(climbing ? false : walkJumpTicks > 0);
-        client.options.sprintKey.setPressed(sprintEnabled && facingRoute
-                && !stepUp && !climbing && Math.abs(yawError) < 13.0F
-                && lookAhead > walkPathIndex + 1);
+        // Alternate longer walking and running stretches. Sprint only on a
+        // clear, straight section; never toggle it every few ticks.
+        walkPaceTicks++;
+        boolean runPhase = (walkPaceTicks % 300) < 105;
+        boolean clearRun = lookAhead > walkPathIndex + 2 && Math.abs(yawError) < 9.0F;
+        client.options.sprintKey.setPressed(sprintEnabled && runPhase && facingRoute
+                && clearRun && !stepUp && !climbing);
         client.options.attackKey.setPressed(false);
         client.options.useKey.setPressed(false);
     }
@@ -268,7 +282,25 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         if (goals.isEmpty()) return Collections.emptyList();
-        BlockPos goal = goals.get(RANDOM.nextInt(goals.size()));
+
+        // Prefer a long route that continues roughly in the player's current
+        // heading. Randomly selecting any reachable endpoint made the bot turn
+        // around at the end of nearly every short route.
+        float currentYaw = client.player.getYaw();
+        BlockPos goal = goals.get(0);
+        double bestGoalScore = Double.MAX_VALUE;
+        for (BlockPos candidate : goals) {
+            double gx = candidate.getX() + 0.5 - client.player.getX();
+            double gz = candidate.getZ() + 0.5 - client.player.getZ();
+            float candidateYaw = (float)Math.toDegrees(Math.atan2(-gx, gz));
+            double distance = Math.hypot(gx, gz);
+            double score = Math.abs(wrapDegrees(candidateYaw - currentYaw))
+                    + Math.abs(distance - 9.0) * 1.6;
+            if (score < bestGoalScore) {
+                bestGoalScore = score;
+                goal = candidate;
+            }
+        }
         List<BlockPos> path = new ArrayList<>();
         BlockPos cursor = goal;
         while (!cursor.equals(start) && path.size() < 100) {
@@ -465,8 +497,17 @@ public class XukashBotClient implements ClientModInitializer {
                 // oscillating between nearby blocks while the player is lining up.
                 float yawError = wrapDegrees(wantedYaw - player.getYaw());
                 float pitchError = wantedPitch - player.getPitch();
-                player.setYaw(player.getYaw() + clampTurn(yawError, 3.0F));
-                player.setPitch(player.getPitch() + clampTurn(pitchError, 2.2F));
+
+                // Smooth angular acceleration for mining aim, with a lower
+                // terminal speed so the crosshair settles instead of snapping.
+                float desiredYawSpeed = clampTurn(yawError * 0.16F, 2.6F);
+                minerYawVelocity += clampTurn(desiredYawSpeed - minerYawVelocity, 0.28F);
+                float desiredPitchSpeed = clampTurn(pitchError * 0.18F, 2.0F);
+                minerPitchVelocity += clampTurn(desiredPitchSpeed - minerPitchVelocity, 0.24F);
+                if (Math.abs(yawError) < 0.25F && Math.abs(minerYawVelocity) < 0.22F) minerYawVelocity = 0.0F;
+                if (Math.abs(pitchError) < 0.25F && Math.abs(minerPitchVelocity) < 0.20F) minerPitchVelocity = 0.0F;
+                player.setYaw(player.getYaw() + minerYawVelocity);
+                player.setPitch(player.getPitch() + minerPitchVelocity);
 
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
                 boolean aimReady = Math.abs(yawError) < 2.0F && Math.abs(pitchError) < 2.0F;
@@ -480,7 +521,7 @@ public class XukashBotClient implements ClientModInitializer {
                     client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
                     if (minerSwingTicks-- <= 0) {
                         player.swingHand(Hand.MAIN_HAND);
-                        minerSwingTicks = 4 + RANDOM.nextInt(2);
+                        minerSwingTicks = 5;
                     }
                     client.options.attackKey.setPressed(false);
                 } else if (hit != null) {
@@ -566,8 +607,11 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
-        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 2.8F));
-        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.8F));
+        float approachError = wrapDegrees(steerYaw - current);
+        float wantedSpeed = clampTurn(approachError * 0.14F, 2.2F);
+        minerYawVelocity += clampTurn(wantedSpeed - minerYawVelocity, 0.24F);
+        player.setYaw(current + minerYawVelocity);
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
         client.options.forwardKey.setPressed(true);
         client.options.sprintKey.setPressed(sprintEnabled && Math.hypot(dx, dz) > 9.0 && bestScore > 0);
     }
@@ -855,6 +899,12 @@ public class XukashBotClient implements ClientModInitializer {
         if (!enabled) release();
         turning = false;
         avoidingObstacle = false;
+        walkPath.clear();
+        walkPathIndex = 0;
+        walkYawVelocity = 0.0F;
+        minerYawVelocity = 0.0F;
+        minerPitchVelocity = 0.0F;
+        walkPaceTicks = 0;
         pathScanTicks = 0;
         decisionTicks = 0;
         jumpHoldTicks = 0;
