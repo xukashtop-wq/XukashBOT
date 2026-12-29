@@ -321,7 +321,10 @@ public class XukashBotClient implements ClientModInitializer {
         if (raw.size() < 3) return raw;
         List<BlockPos> smooth = new ArrayList<>();
         int anchor = 0;
-        while (anchor < raw.size()) {
+        while (anchor < raw.size() - 1) {
+            // Always keep the fallback index inside the route. The previous
+            // implementation advanced anchor to the final element and then
+            // attempted raw.get(anchor + 1), crashing the client.
             int chosen = anchor + 1;
             for (int candidate = raw.size() - 1; candidate > anchor + 1; candidate--) {
                 if (hasClearWalkSegment(client, raw.get(anchor), raw.get(candidate))) {
@@ -329,6 +332,7 @@ public class XukashBotClient implements ClientModInitializer {
                     break;
                 }
             }
+            if (chosen <= anchor || chosen >= raw.size()) break;
             smooth.add(raw.get(chosen));
             anchor = chosen;
         }
