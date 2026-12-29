@@ -8,6 +8,7 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.item.PickaxeItem;
@@ -85,6 +86,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean pvpEating = false;
     private static boolean pvpEatStarted = false;
     private static int pvpEatingSlot = -1;
+    private static int pvpObservedPearlId = -1;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
@@ -409,14 +411,56 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Find the nearest visible opponent within the configured 20-block detection radius.
         net.minecraft.entity.player.PlayerEntity target = null;
-        double nearestSq = 20.0D * 20.0D;
+        double nearestSq = 40.0D * 40.0D;
         for (var candidate : client.world.getPlayers()) {
             if (candidate == player || !candidate.isAlive() || candidate.isSpectator()) continue;
             double d = player.squaredDistanceTo(candidate);
-            if (d <= nearestSq && player.canSee(candidate)) { nearestSq = d; target = candidate; }
+            if (d <= nearestSq) { nearestSq = d; target = candidate; }
+        }
+
+        // Mirror the direction of an opponent's ender pearl. Only process each
+        // projectile once; keep the throw on the same flight vector.
+        EnderPearlEntity incomingPearl = null;
+        double nearestPearlSq = 32.0D * 32.0D;
+        for (EnderPearlEntity pearl : client.world.getEntitiesByClass(
+                EnderPearlEntity.class, player.getBoundingBox().expand(32.0D),
+                e -> e.isAlive() && e.getOwner() instanceof net.minecraft.entity.player.PlayerEntity
+                        && e.getOwner() != player && e.getId() != pvpObservedPearlId)) {
+            double pearlDistance = player.squaredDistanceTo(pearl);
+            if (pearlDistance < nearestPearlSq) {
+                nearestPearlSq = pearlDistance;
+                incomingPearl = pearl;
+            }
+        }
+        if (incomingPearl != null && pvpChasePearlCooldown == 0
+                && pvpChasePearlTicks == 0 && pvpPearlTicks == 0) {
+            int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+            if (pearlSlot >= 0) {
+                Vec3d flight = incomingPearl.getVelocity();
+                double horizontalFlight = Math.hypot(flight.x, flight.z);
+                if (flight.lengthSquared() > 0.0001D && horizontalFlight > 0.001D) {
+                    float pearlYaw = (float)Math.toDegrees(Math.atan2(-flight.x, flight.z));
+                    float pearlPitch = (float)-Math.toDegrees(Math.atan2(flight.y, horizontalFlight));
+                    player.setYaw(pearlYaw);
+                    player.setPitch(Math.max(-60.0F, Math.min(60.0F, pearlPitch)));
+                    player.getInventory().setSelectedSlot(pearlSlot);
+                    pvpObservedPearlId = incomingPearl.getId();
+                    pvpChasePearlTicks = 4;
+                    pvpChasePearlCooldown = 100;
+                    setBotKey(client.options.useKey, true);
+                }
+            } else {
+                pvpObservedPearlId = incomingPearl.getId();
+            }
         }
 
         if (target == null) {
+            if (pvpChasePearlTicks > 0) {
+                setBotKey(client.options.useKey, true);
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                return;
+            }
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.backKey, false);
             setBotKey(client.options.leftKey, false);
