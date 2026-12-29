@@ -18,9 +18,13 @@ public class BotScreen extends Screen {
             button -> { XukashBotClient.toggleEnabled(); if (client != null) client.setScreen(new BotScreen()); }
         ).dimensions(x, top, w, 20).build());
         addDrawableChild(ButtonWidget.builder(
+            Text.literal(XukashBotClient.minerEnabled() ? "Остановить шахтёра" : "Запустить шахтёра"),
+            button -> { XukashBotClient.toggleMiner(); if (client != null) client.setScreen(new BotScreen()); }
+        ).dimensions(x, top + 28, w, 20).build());
+        addDrawableChild(ButtonWidget.builder(
             Text.literal(XukashBotClient.pvpEnabled() ? "Остановить PvP" : "Начать PvP"),
             button -> { XukashBotClient.togglePvp(); if (client != null) client.setScreen(new BotScreen()); }
-        ).dimensions(x, top + 28, w, 20).build());
+        ).dimensions(x, top + 56, w, 20).build());
     }
 
     @Override
