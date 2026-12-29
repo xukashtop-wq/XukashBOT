@@ -413,10 +413,13 @@ public class XukashBotClient implements ClientModInitializer {
         if (retreat) {
             float escapeYaw = wantedYaw + 180.0F;
             float escapeError = wrapDegrees(escapeYaw - player.getYaw());
-            float escapeSpeed = clampTurn(escapeError * 0.24F, 8.0F);
-            pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.85F);
-            player.setYaw(player.getYaw() + pvpYawVelocity);
-            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.2F));
+            // Use an independent, decisive escape turn. Mixing the old combat
+            // tracking velocity with this turn made the bot run almost straight
+            // toward its previous heading when no pearl was available.
+            float escapeStep = clampTurn(escapeError * 0.34F, 10.0F);
+            player.setYaw(player.getYaw() + escapeStep);
+            pvpYawVelocity = escapeStep;
+            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.8F));
 
             if (pvpPearlTicks > 0) {
                 pvpPearlTicks--;
@@ -499,52 +502,47 @@ public class XukashBotClient implements ClientModInitializer {
         player.setYaw(player.getYaw() + pvpYawVelocity);
         player.setPitch(player.getPitch() + pvpPitchVelocity);
 
-        // Stay in a practical melee envelope; never request hits from five blocks away.
-        boolean closing = distance > 2.9D;
-        boolean tooClose = distance < 2.35D;
-        boolean orbit = !closing && !tooClose;
+        // Criticals need close spacing: hold the opponent around 1.5–2 blocks,
+        // rather than jumping from the edge of vanilla reach and whiffing.
+        boolean closing = horizontal > 1.95D;
+        boolean tooClose = horizontal < 1.48D;
+        boolean combatRange = !closing && !tooClose;
+        boolean orbit = combatRange && pvpMode == 1;
         if (pvpStrafeTicks > 0) pvpStrafeTicks--;
-        else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 10 + RANDOM.nextInt(13); }
+        else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 12 + RANDOM.nextInt(13); }
 
         setBotKey(client.options.forwardKey, closing);
         setBotKey(client.options.backKey, tooClose);
+        // Keep the critical jump stable instead of strafing out of the hit window.
         setBotKey(client.options.leftKey, orbit && pvpStrafeLeft);
         setBotKey(client.options.rightKey, orbit && !pvpStrafeLeft);
 
-        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.90F;
-        boolean airborneCritical = !player.isOnGround() && player.fallDistance > 0.08F
+        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.92F;
+        boolean criticalMode = pvpMode == 0 || pvpMode == 2;
+        boolean validCriticalFall = !player.isOnGround() && player.fallDistance > 0.08F
                 && !player.isClimbing() && !player.isTouchingWater() && !player.isInLava()
                 && !player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS);
 
-        boolean criticalMode = pvpMode == 0 || pvpMode == 2;
-        boolean jumpForCrit = criticalMode && distance <= 3.0D && distance >= 2.35D
-                && player.isOnGround() && pvpJumpDelay == 0 && attackReady;
+        boolean jumpForCrit = criticalMode && combatRange && player.isOnGround()
+                && pvpJumpDelay == 0 && attackReady;
         setBotKey(client.options.jumpKey, jumpForCrit);
 
-        // Sprint is relaxed before a critical jump so the hit can satisfy vanilla's crit conditions.
+        // Release sprint during the jump/fall so vanilla can register a real critical hit.
         boolean sprintingMovement = closing || tooClose || orbit;
         setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && !player.isOnGround()));
 
-        boolean inReach = distance <= 3.0D && horizontal <= 3.0D;
-        boolean shouldAttack;
-        if (pvpMode == 0) {
-            shouldAttack = airborneCritical && attackReady;
-        } else if (pvpMode == 1) {
-            shouldAttack = attackReady;
-        } else {
-            // Hybrid mode alternates a falling critical with a grounded cooldown hit.
-            shouldAttack = (pvpComboStep % 2 == 0)
-                    ? (airborneCritical && attackReady)
-                    : (player.isOnGround() && attackReady);
-        }
+        // Stay inside the requested 1.5–2 block critical window and avoid vertical misses.
+        boolean inReach = horizontal <= 2.05D && Math.abs(dy) <= 2.0D;
+        boolean aimReady = Math.abs(wrapDegrees(wantedYaw - player.getYaw())) <= 13.0F
+                && Math.abs(wantedPitch - player.getPitch()) <= 18.0F;
+        boolean shouldAttack = criticalMode ? (validCriticalFall && attackReady) : attackReady;
 
-        if (inReach && !closing && pvpAttackDelay == 0 && shouldAttack) {
+        if (inReach && !closing && !tooClose && aimReady && pvpAttackDelay == 0 && shouldAttack) {
             client.interactionManager.attackEntity(player, target);
             player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
             pvpAttackDelay = 9 + RANDOM.nextInt(pvpMode == 1 ? 5 : 3);
             pvpComboStep++;
-            if (airborneCritical) pvpJumpDelay = 7 + RANDOM.nextInt(4);
-            else if (jumpForCrit) pvpJumpDelay = 5;
+            if (validCriticalFall) pvpJumpDelay = 6 + RANDOM.nextInt(3);
         }
     }
 
