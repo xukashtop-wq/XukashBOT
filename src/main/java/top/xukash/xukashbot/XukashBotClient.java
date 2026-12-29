@@ -364,7 +364,11 @@ public class XukashBotClient implements ClientModInitializer {
             }
         } else {
             minerStatus = "МАРШРУТ К РЕСУРСУ";
-            minerE    private static void tickFarmer(MinecraftClient client) {
+            minerEmptyTicks = 0;
+        }
+    }
+
+    private static void tickFarmer(MinecraftClient client) {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
         stopFarmerMovement(client);
@@ -512,9 +516,6 @@ public class XukashBotClient implements ClientModInitializer {
         } else {
             farmerWarpTicks=0; farmerPhase=0; farmerTarget=null; stopFarmerBreaking(MinecraftClient.getInstance()); release();
         }
-    }
-
-erBreakingTarget = null;
     }
 
 
