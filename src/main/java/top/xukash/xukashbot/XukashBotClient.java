@@ -35,6 +35,28 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean enabled = false;
     private static boolean sprintEnabled = true;
     private static boolean pvpEnabled = false;
+    private static boolean minerEnabled = false;
+    private static int minerWarpTicks = 0;
+    private static int minerScanTicks = 0;
+    private static BlockPos minerTarget = null;
+    private static BlockPos minerBreakingTarget = null;
+    private static BlockPos minerCenter = null;
+    private static String minerStatus = "ОЖИДАНИЕ";
+    private static final int MINER_RADIUS = 12;
+    // Mine cuboid shifted one block upward: X 36..60, Y 88..105, Z -42..-20.
+    private static final int MINE_MIN_X = 36, MINE_MAX_X = 60;
+    private static final int MINE_MIN_Y = 87, MINE_MAX_Y = 104;
+    private static final int MINE_MIN_Z = -42, MINE_MAX_Z = -20;
+    private static int minerEmptyTicks = 0;
+    private static int minerRegenSeconds = -1;
+    private static int minerTimerScanTicks = 0;
+    private static int minerSwingTicks = 0;
+    private static int minerWarpCooldownTicks = 0;
+    private static final Pattern MINUTES_PATTERN = Pattern.compile("(\\d+)\\s*(?:мин|мину|минут)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SECONDS_PATTERN = Pattern.compile("(\\d+)\\s*(?:сек|секунд)", Pattern.CASE_INSENSITIVE);
+    private static final Random RANDOM = new Random();
+
+
     private static int pvpAttackDelay = 0;
     private static int pvpJumpDelay = 0;
     private static int pvpUseDelay = 0;
@@ -81,10 +103,181 @@ public class XukashBotClient implements ClientModInitializer {
                 return;
             }
             if (pvpEnabled) { tickPvp(client); return; }
+            if (minerEnabled) { tickMiner(client); return; }
             if (enabled) tickAutonomousWalker(client); else release();
         });
     }
 
+
+
+    private static void tickMiner(MinecraftClient client) {
+        var player = client.player;
+        if (player == null || client.world == null || client.interactionManager == null) {
+            release();
+            return;
+        }
+        setBotKey(client.options.backKey, false);
+        setBotKey(client.options.leftKey, false);
+        setBotKey(client.options.rightKey, false);
+        setBotKey(client.options.useKey, false);
+
+        if (minerWarpCooldownTicks > 0) minerWarpCooldownTicks--;
+        if (minerTimerScanTicks-- <= 0) {
+            minerRegenSeconds = readMineRegenerationSeconds(client);
+            minerTimerScanTicks = 20;
+        }
+
+        if (minerWarpTicks > 0) {
+            minerWarpTicks--;
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+                if (minerWarpTicks == 0) {
+                minerCenter = player.getBlockPos().toImmutable();
+                minerTarget = null;
+                minerScanTicks = 10;
+                minerEmptyTicks = 0;
+                minerWarpCooldownTicks = 200;
+            }
+            return;
+        }
+        if (minerCenter == null) {
+            minerCenter = player.getBlockPos().toImmutable();
+        }
+
+        boolean inventoryFull = true;
+        for (var stack : player.getInventory().main) {
+            if (stack.isEmpty()) { inventoryFull = false; break; }
+        }
+        if (inventoryFull) {
+            stopMinerBreaking(client);
+            minerTarget = null;
+            minerStatus = "ИНВЕНТАРЬ ЗАПОЛНЕН";
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+                setBotKey(client.options.jumpKey, false);
+            return;
+        }
+
+        int pickaxeSlot = findPickaxeSlot(player);
+        if (pickaxeSlot < 0) {
+            minerStatus = "НЕТ КИРКИ В ПАНЕЛИ";
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+                minerTarget = null;
+            return;
+        }
+        player.getInventory().selectedSlot = pickaxeSlot;
+
+        boolean climbingAhead = hasClimbableInFront(client, player.getBlockPos(), player.getYaw());
+        if (climbingAhead || player.isClimbing()) {
+            minerStatus = "ПОДЪЁМ";
+            setBotKey(client.options.forwardKey, true);
+            setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.jumpKey, false);
+                return;
+        }
+
+        if (minerTarget != null) {
+            var state = client.world.getBlockState(minerTarget);
+            BlockPos above = minerTarget.up();
+            if (state.isAir() || !isMineableTarget(state)) {
+                stopMinerBreaking(client);
+                minerTarget = null;
+                minerScanTicks = 2;
+                    } else {
+                double dx = minerTarget.getX() + 0.5 - player.getX();
+                double dz = minerTarget.getZ() + 0.5 - player.getZ();
+                double horizontal = Math.hypot(dx, dz);
+                double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(minerTarget));
+                if (distance > 4.25 || horizontal > 3.85) {
+                    stopMinerBreaking(client);
+                    minerStatus = "ИДУ К БЛОКУ " + Registries.BLOCK.getId(state.getBlock()).getPath();
+                                steerMinerToward(client, minerTarget);
+                    return;
+                }
+
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                float wantedPitch = (float)-Math.toDegrees(Math.atan2(
+                    minerTarget.getY() + 0.5 - player.getEyeY(), Math.max(0.001, horizontal)));
+                // Smooth, incremental look control. Keep the chosen target locked instead of
+                // oscillating between nearby blocks while the player is lining up.
+                float yawError = wrapDegrees(wantedYaw - player.getYaw());
+                float pitchError = wantedPitch - player.getPitch();
+
+                // Smooth angular acceleration for mining aim, with a lower
+                // terminal speed so the crosshair settles instead of snapping.
+                float desiredYawSpeed = clampTurn(yawError * 0.24F, 5.0F);
+                minerYawVelocity += clampTurn(desiredYawSpeed - minerYawVelocity, 0.65F);
+                float desiredPitchSpeed = clampTurn(pitchError * 0.18F, 2.0F);
+                minerPitchVelocity += clampTurn(desiredPitchSpeed - minerPitchVelocity, 0.24F);
+                if (Math.abs(yawError) < 0.25F && Math.abs(minerYawVelocity) < 0.22F) minerYawVelocity = 0.0F;
+                if (Math.abs(pitchError) < 0.25F && Math.abs(minerPitchVelocity) < 0.20F) minerPitchVelocity = 0.0F;
+                player.setYaw(player.getYaw() + minerYawVelocity);
+                player.setPitch(player.getPitch() + minerPitchVelocity);
+
+                BlockHitResult hit = raycastMinerTarget(client, minerTarget);
+                boolean aimReady = Math.abs(yawError) < 2.0F && Math.abs(pitchError) < 2.0F;
+                if (hit != null && aimReady) {
+                    minerStatus = "ДОБЫВАЮ " + Registries.BLOCK.getId(state.getBlock()).getPath();
+                    if (!minerTarget.equals(minerBreakingTarget)) {
+                        stopMinerBreaking(client);
+                        client.interactionManager.attackBlock(minerTarget, hit.getSide());
+                        minerBreakingTarget = minerTarget.toImmutable();
+                    }
+                    client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
+                    if (minerSwingTicks-- <= 0) {
+                        player.swingHand(Hand.MAIN_HAND);
+                        minerSwingTicks = 5;
+                    }
+                            } else if (hit != null) {
+                    // Continue settling the view smoothly before starting the break animation.
+                                minerStatus = "НАВОДКА НА БЛОК";
+                } else {
+                    stopMinerBreaking(client);
+                                minerTarget = null;
+                    minerScanTicks = 5;
+                }
+                return;
+            }
+        }
+
+        setBotKey(client.options.forwardKey, false);
+        setBotKey(client.options.sprintKey, false);
+        if (minerScanTicks > 0) {
+            minerScanTicks--;
+            return;
+        }
+        minerScanTicks = 8;
+        minerTarget = findMinerTarget(client);
+        if (minerTarget == null) {
+            minerStatus = "ИЩУ РЕСУРСЫ И ПРОКЛАДЫВАЮ ПУТЬ";
+            minerEmptyTicks++;
+            boolean regenerationFinished = minerRegenSeconds == 0 || (minerRegenSeconds < 0 && minerEmptyTicks >= 1100);
+            if (regenerationFinished && minerWarpCooldownTicks == 0) {
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                        client.player.networkHandler.sendChatCommand("warp mine");
+                minerWarpTicks = 80;
+                minerWarpCooldownTicks = 200;
+                minerCenter = null;
+                minerEmptyTicks = 0;
+            }
+        } else {
+            minerStatus = "МАРШРУТ К РЕСУРСУ";
+            minerEmptyTicks = 0;
+        }
+    }
+
+    public static String minerStatus() { return minerStatus; }
+
+    private static void stopMinerBreaking(MinecraftClient client) {
+        if (client.interactionManager != null && minerBreakingTarget != null) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        minerBreakingTarget = null;
+    }
 
 
     private static void tickPvp(MinecraftClient client) {
@@ -168,7 +361,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static int findFoodSlot(net.minecraft.entity.player.PlayerEntity player) {
         for (int i = 0; i < 9; i++) {
             var stack = player.getInventory().getStack(i);
-            if (stack.getItem().getFoodComponent() != null && !stack.isOf(net.minecraft.item.Items.ROTTEN_FLESH)
+            if (stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null && !stack.isOf(net.minecraft.item.Items.ROTTEN_FLESH)
                     && !stack.isOf(net.minecraft.item.Items.SPIDER_EYE)
                     && !stack.isOf(net.minecraft.item.Items.POISONOUS_POTATO)) return i;
         }
@@ -635,6 +828,223 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static float clampTurn(float value, float limit) { return Math.max(-limit, Math.min(limit, value)); }
+
+    private static void steerMinerToward(MinecraftClient client, BlockPos target) {
+        var player = client.player;
+        double dx = target.getX() + 0.5 - player.getX();
+        double dz = target.getZ() + 0.5 - player.getZ();
+        float desired = (float)Math.toDegrees(Math.atan2(-dx, dz));
+        float current = player.getYaw();
+        float difference = wrapDegrees(desired - current);
+        float chosenOffset = 0.0F;
+        int bestScore = Integer.MIN_VALUE;
+
+        for (float offset : new float[]{0, -15, 15, -30, 30, -45, 45, -60, 60, -90, 90}) {
+            float candidate = current + clampTurn(difference, 70.0F) + offset;
+            int score = minerPathScore(client, candidate, desired) - (int)(Math.abs(offset) * 0.18F);
+            if (score > bestScore) {
+                bestScore = score;
+                chosenOffset = offset;
+            }
+        }
+        if (bestScore < -50) {
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+            minerTarget = null;
+            minerScanTicks = 12;
+            return;
+        }
+
+        float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
+        float approachError = wrapDegrees(steerYaw - current);
+        float wantedSpeed = clampTurn(approachError * 0.22F, 4.8F);
+        minerYawVelocity += clampTurn(wantedSpeed - minerYawVelocity, 0.62F);
+        player.setYaw(current + minerYawVelocity);
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
+        setBotKey(client.options.forwardKey, true);
+        setBotKey(client.options.sprintKey, sprintEnabled && Math.hypot(dx, dz) > 9.0 && bestScore > 0);
+    }
+
+    private static int minerPathScore(MinecraftClient client, float yaw, float desiredYaw) {
+        var player = client.player;
+        double radians = Math.toRadians(yaw);
+        double dx = -Math.sin(radians);
+        double dz = Math.cos(radians);
+        int score = 0;
+        for (double step : new double[]{0.8, 1.5, 2.3}) {
+            double px = player.getX() + dx * step;
+            double pz = player.getZ() + dz * step;
+            // Approach may begin outside the mine; target selection stays inside the cuboid.
+            BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
+            if (isClimbableAt(client, feet) || isClimbableAt(client, feet.up())) {
+                score += 7;
+                continue;
+            }
+            if (collides(client, feet) || collides(client, feet.up())) return -100;
+            BlockPos support = groundSupportPos(client, feet.down());
+            var floor = client.world.getBlockState(support);
+            if (floor.getCollisionShape(client.world, support).isEmpty() || !floor.getFluidState().isEmpty()) return -100;
+            score += 10;
+        }
+        score -= (int)(Math.abs(wrapDegrees(desiredYaw - yaw)) * 0.08F);
+        return score;
+    }
+
+    private static BlockHitResult raycastMinerTarget(MinecraftClient client, BlockPos target) {
+        Vec3d eye = client.player.getEyePos();
+        Vec3d top = new Vec3d(target.getX() + 0.5, target.getY() + 0.98, target.getZ() + 0.5);
+        var result = client.world.raycast(new net.minecraft.world.RaycastContext(
+            eye, top, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+            net.minecraft.world.RaycastContext.FluidHandling.NONE, client.player));
+        if (result.getType() == HitResult.Type.BLOCK && ((BlockHitResult)result).getBlockPos().equals(target)) {
+            return (BlockHitResult)result;
+        }
+        Vec3d center = Vec3d.ofCenter(target);
+        result = client.world.raycast(new net.minecraft.world.RaycastContext(
+            eye, center, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+            net.minecraft.world.RaycastContext.FluidHandling.NONE, client.player));
+        if (result.getType() == HitResult.Type.BLOCK && ((BlockHitResult)result).getBlockPos().equals(target)) {
+            return (BlockHitResult)result;
+        }
+        return null;
+    }
+
+
+    private static int readMineRegenerationSeconds(MinecraftClient client) {
+        if (client.world == null || client.player == null) return -1;
+        StringBuilder text = new StringBuilder();
+        Box scan = client.player.getBoundingBox().expand(40.0, 24.0, 40.0);
+        for (Entity entity : client.world.getEntitiesByClass(Entity.class, scan, e -> true)) {
+            String name = entity.getName().getString();
+            if (name != null) text.append(' ').append(name);
+            if (entity.hasCustomName() && entity.getCustomName() != null) {
+                text.append(' ').append(entity.getCustomName().getString());
+            }
+            if (entity instanceof DisplayEntity.TextDisplayEntity display) {
+                text.append(' ').append(display.getText().getString());
+            }
+        }
+        String value = text.toString().toLowerCase(java.util.Locale.ROOT);
+        if (!value.contains("регенерац")) return -1;
+        Matcher min = MINUTES_PATTERN.matcher(value);
+        Matcher sec = SECONDS_PATTERN.matcher(value);
+        int minutes = 0;
+        int seconds = 0;
+        boolean found = false;
+        if (min.find()) { minutes = Integer.parseInt(min.group(1)); found = true; }
+        if (sec.find()) { seconds = Integer.parseInt(sec.group(1)); found = true; }
+        if (!found) {
+            if (value.matches("(?s).*регенерац.*(?:готов|заверш|сейчас|0).*")) return 0;
+            return -1;
+        }
+        return minutes * 60 + seconds;
+    }
+
+    private static int findPickaxeSlot(net.minecraft.entity.player.PlayerEntity player) {
+        for (int i = 0; i < 9; i++) {
+            if (player.getInventory().getStack(i).getItem() instanceof PickaxeItem) return i;
+        }
+        return -1;
+    }
+
+    private static boolean isMineableTarget(net.minecraft.block.BlockState state) {
+        if (state.isAir()) return false;
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
+
+        // Whitelist by registry ID, not BlockTags: server resource packs and
+        // custom ore blocks often do not carry vanilla PICKAXE_MINEABLE tags.
+        if (id.contains("ore") || id.equals("ancient_debris")) return true;
+        return id.equals("stone") || id.equals("deepslate") || id.equals("cobblestone")
+            || id.equals("cobbled_deepslate") || id.equals("granite") || id.equals("diorite")
+             || id.equals("tuff") || id.equals("calcite")
+            || id.equals("dripstone_block") || id.equals("blackstone") || id.equals("basalt")
+            || id.equals("netherrack") || id.equals("end_stone") || id.equals("smooth_basalt");
+    }
+
+    private static BlockPos findMinerTarget(MinecraftClient client) {
+        var player = client.player;
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+
+        // Scan only the exact mine cuboid supplied by the user.
+        for (int x = MINE_MIN_X; x <= MINE_MAX_X; x++) {
+            for (int z = MINE_MIN_Z; z <= MINE_MAX_Z; z++) {
+                for (int y = MINE_MIN_Y; y <= MINE_MAX_Y; y++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    var state = client.world.getBlockState(pos);
+                    if (!isMineableTarget(state)) continue;
+
+                    // Only choose blocks with at least one exposed face.
+                    boolean exposed =
+                        client.world.getBlockState(pos.up()).getCollisionShape(client.world, pos.up()).isEmpty()
+                        || client.world.getBlockState(pos.down()).getCollisionShape(client.world, pos.down()).isEmpty()
+                        || client.world.getBlockState(pos.north()).getCollisionShape(client.world, pos.north()).isEmpty()
+                        || client.world.getBlockState(pos.south()).getCollisionShape(client.world, pos.south()).isEmpty()
+                        || client.world.getBlockState(pos.east()).getCollisionShape(client.world, pos.east()).isEmpty()
+                        || client.world.getBlockState(pos.west()).getCollisionShape(client.world, pos.west()).isEmpty();
+                    if (!exposed) continue;
+
+                    double dx = pos.getX() + 0.5 - player.getX();
+                    double dy = pos.getY() + 0.5 - player.getEyeY();
+                    double dz = pos.getZ() + 0.5 - player.getZ();
+                    double horizontal = Math.hypot(dx, dz);
+                    double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (distance < 1.5) continue;
+
+                    String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
+                    boolean ore = id.contains("ore") || id.equals("ancient_debris");
+                    double score = distance - (ore ? 4.0 : 0.0);
+
+                    // Never lock onto a block hidden behind another block:
+                    // the mining loop cannot break it and used to get stuck retrying it.
+                    if (raycastMinerTarget(client, pos) == null) continue;
+                    if (horizontal > 4.0) {
+                        float direction = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                        if (minerPathScore(client, direction, direction) < 0) score += 50.0;
+                    }
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = pos.toImmutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    public static boolean minerEnabled() { return minerEnabled; }
+
+    public static void toggleMiner() {
+        minerEnabled = !minerEnabled;
+        if (minerEnabled) {
+            enabled = false;
+            pvpEnabled = false;
+            walkPath.clear();
+            walkPathIndex = 0;
+            walkYawVelocity = 0.0F;
+        }
+        minerTarget = null;
+        stopMinerBreaking(MinecraftClient.getInstance());
+        minerCenter = null;
+        minerScanTicks = 0;
+        minerSwingTicks = 0;
+        minerEmptyTicks = 0;
+        minerRegenSeconds = -1;
+        minerTimerScanTicks = 0;
+        minerWarpCooldownTicks = 0;
+        release();
+        if (minerEnabled) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && client.player.networkHandler != null) {
+                client.player.networkHandler.sendChatCommand("warp mine");
+                minerWarpTicks = 80;
+            }
+        } else {
+            minerWarpTicks = 0;
+            minerCenter = null;
+        }
+    }
+
 
     private static float wrapDegrees(float angle) {
         angle %= 360.0F;
