@@ -25,6 +25,11 @@ public class BotScreen extends Screen {
         ).dimensions(x, top + 30, w, 20).build());
 
         addDrawableChild(ButtonWidget.builder(
+            Text.literal(XukashBotClient.farmerEnabled() ? "Остановить фермера" : "Запустить фермера"),
+            button -> { XukashBotClient.toggleFarmer(); if (client != null) client.setScreen(new BotScreen()); }
+        ).dimensions(x, top + 90, w, 20).build());
+
+        addDrawableChild(ButtonWidget.builder(
             Text.literal("Вспомогатель в PvP" + (XukashBotClient.pvpEnabled() ? " ✓" : "")),
             button -> {
                 if (XukashBotClient.pvpEnabled()) XukashBotClient.togglePvp();
@@ -41,11 +46,11 @@ public class BotScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("XUKASH BOT"),
             width / 2, Math.max(2, top - 14), 0xFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("Ты сам наводишься и двигаешься"),
-            width / 2, top + 100, 0xAFC8FF);
+            width / 2, top + 124, 0xAFC8FF);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("Бот помогает наносить удары"),
-            width / 2, top + 118, 0xAFC8FF);
+            width / 2, top + 142, 0xAFC8FF);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("Нажми кнопку ещё раз, чтобы остановить"),
-            width / 2, top + 136, 0xAFC8FF);
+            width / 2, top + 160, 0xAFC8FF);
         super.render(context, mouseX, mouseY, delta);
     }
 }
