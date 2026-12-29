@@ -1,7 +1,7 @@
 name: Build Bot Help
 on:
   push:
-    branches: [ main, bot-help-ui-refresh ]
+    branches: [ main, bot-help-ui-refresh, fix-crisp-menu-text ]
   workflow_dispatch:
 jobs:
   build:
