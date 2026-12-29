@@ -125,87 +125,78 @@ public class XukashBotClient implements ClientModInitializer {
         var player = client.player;
         if (player == null || client.world == null) { release(); return; }
 
-        if (walkRepathTicks > 0) walkRepathTicks--;
         if (walkJumpTicks > 0) walkJumpTicks--;
 
-        double moved = Math.hypot(player.getX() - lastX, player.getZ() - lastZ);
-        if (moved < 0.008 && player.isOnGround()) walkStuckTicks++;
-        else walkStuckTicks = 0;
-        lastX = player.getX();
-        lastZ = player.getZ();
-
-        if (walkPath.isEmpty() || walkPathIndex >= walkPath.size()
-                || walkStuckTicks >= 8) {
+        // Keep one route for several seconds. Rebuilding a random route every few
+        // ticks makes the player oscillate and spin instead of actually walking.
+        if (walkPath.isEmpty() || walkPathIndex >= walkPath.size()) {
             List<BlockPos> newPath = buildWanderPath(client);
-            if (!newPath.isEmpty()) {
-                walkPath.clear();
-                walkPath.addAll(newPath);
-                walkPathIndex = 0;
+            if (newPath.isEmpty()) {
+                release();
                 walkStuckTicks = 0;
-                walkRepathTicks = 35;
-            } else {
-                client.options.forwardKey.setPressed(false);
-                client.options.sprintKey.setPressed(false);
-                client.options.jumpKey.setPressed(false);
-                client.options.leftKey.setPressed(false);
-                client.options.rightKey.setPressed(false);
-                walkRepathTicks = 8;
                 return;
             }
+            walkPath.clear();
+            walkPath.addAll(newPath);
+            walkPathIndex = 0;
+            walkStuckTicks = 0;
         }
 
         BlockPos feet = player.getBlockPos();
-
-        // Re-evaluate early, before the player's collision box reaches an obstacle.
-        if (isImmediateRouteBlocked(client, player.getYaw())) {
-            List<BlockPos> evasivePath = buildWanderPath(client);
-            if (!evasivePath.isEmpty()) {
-                walkPath.clear();
-                walkPath.addAll(evasivePath);
-                walkPathIndex = 0;
-            } else {
-                float escapeYaw = chooseSafeEscapeYaw(client, player.getYaw());
-                float escapeError = wrapDegrees(escapeYaw - player.getYaw());
-                player.setYaw(player.getYaw() + clampTurn(escapeError, 2.4F));
-                player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.45F));
-                client.options.forwardKey.setPressed(Math.abs(escapeError) < 85.0F);
-                client.options.sprintKey.setPressed(false);
-                client.options.jumpKey.setPressed(false);
-                client.options.backKey.setPressed(false);
-                client.options.leftKey.setPressed(false);
-                client.options.rightKey.setPressed(false);
-                client.options.attackKey.setPressed(false);
-                return;
-            }
-        }
-
         while (walkPathIndex < walkPath.size()) {
             BlockPos waypoint = walkPath.get(walkPathIndex);
             double wx = waypoint.getX() + 0.5;
             double wz = waypoint.getZ() + 0.5;
-            if (Math.hypot(wx - player.getX(), wz - player.getZ()) < 0.42
+            if (Math.hypot(wx - player.getX(), wz - player.getZ()) < 0.58
                     && Math.abs(waypoint.getY() - feet.getY()) <= 1) {
                 walkPathIndex++;
-            } else break;
+            } else {
+                break;
+            }
         }
+
         if (walkPathIndex >= walkPath.size()) {
             walkPath.clear();
             client.options.forwardKey.setPressed(false);
             client.options.sprintKey.setPressed(false);
+            client.options.jumpKey.setPressed(false);
             return;
         }
 
+        // Aim a little farther along the route, rather than snapping the camera
+        // toward every adjacent grid cell. This prevents left-right micro-corrections.
+        int lookAhead = Math.min(walkPathIndex + 2, walkPath.size() - 1);
+        BlockPos target = walkPath.get(lookAhead);
         BlockPos next = walkPath.get(walkPathIndex);
-        double dx = next.getX() + 0.5 - player.getX();
-        double dz = next.getZ() + 0.5 - player.getZ();
+        double dx = target.getX() + 0.5 - player.getX();
+        double dz = target.getZ() + 0.5 - player.getZ();
         float desiredYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float yawError = wrapDegrees(desiredYaw - player.getYaw());
 
-        // Ease the camera toward the next waypoint. If a turn is sharp, rotate first
-        // instead of pushing the player sideways into the corner.
-        float maxTurn = walkStuckTicks > 0 ? 2.6F : 1.9F;
-        player.setYaw(player.getYaw() + clampTurn(yawError, maxTurn));
-        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.45F));
+        double moved = Math.hypot(player.getX() - lastX, player.getZ() - lastZ);
+        if (moved < 0.012 && player.isOnGround() && Math.abs(yawError) < 32.0F) {
+            walkStuckTicks++;
+        } else {
+            walkStuckTicks = 0;
+        }
+        lastX = player.getX();
+        lastZ = player.getZ();
+
+        // If genuinely stuck while already facing the route, discard the route
+        // once; do not spin in place trying a stream of random escape angles.
+        if (walkStuckTicks >= 32) {
+            walkPath.clear();
+            walkPathIndex = 0;
+            walkStuckTicks = 0;
+            client.options.forwardKey.setPressed(false);
+            client.options.sprintKey.setPressed(false);
+            client.options.jumpKey.setPressed(false);
+            return;
+        }
+
+        float turnLimit = Math.abs(yawError) > 55.0F ? 2.8F : 1.65F;
+        player.setYaw(player.getYaw() + clampTurn(yawError, turnLimit));
+        player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
 
         boolean climbing = player.isClimbing()
                 || isClimbableAt(client, feet)
@@ -214,19 +205,21 @@ public class XukashBotClient implements ClientModInitializer {
                 || isClimbableAt(client, next.up());
 
         boolean stepUp = next.getY() > feet.getY() && player.isOnGround();
-        if (stepUp && walkJumpTicks == 0 && Math.abs(yawError) < 28.0F) {
-            walkJumpTicks = 1;
+        if (stepUp && walkJumpTicks == 0 && Math.abs(yawError) < 20.0F) {
+            walkJumpTicks = 2;
         }
 
-        boolean facingRoute = Math.abs(yawError) < 88.0F;
+        // Rotate first on sharp corners, then walk forward. Never add random
+        // strafing or random yaw offsets while a valid waypoint path exists.
+        boolean facingRoute = Math.abs(yawError) < 52.0F;
         client.options.forwardKey.setPressed(facingRoute || climbing);
         client.options.backKey.setPressed(false);
         client.options.leftKey.setPressed(false);
         client.options.rightKey.setPressed(false);
         client.options.jumpKey.setPressed(climbing ? false : walkJumpTicks > 0);
         client.options.sprintKey.setPressed(sprintEnabled && facingRoute
-                && !stepUp && !climbing && Math.abs(yawError) < 24.0F
-                && walkPathIndex + 2 < walkPath.size());
+                && !stepUp && !climbing && Math.abs(yawError) < 13.0F
+                && lookAhead > walkPathIndex + 1);
         client.options.attackKey.setPressed(false);
         client.options.useKey.setPressed(false);
     }
