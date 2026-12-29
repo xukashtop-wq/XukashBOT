@@ -448,6 +448,7 @@ public class XukashBotClient implements ClientModInitializer {
             if (state.isAir() || !isMineableTarget(state)) {
                 stopMinerBreaking(client);
                 minerTarget = null;
+                minerScanTicks = 2;
                 client.options.attackKey.setPressed(false);
             } else {
                 double dx = minerTarget.getX() + 0.5 - player.getX();
@@ -471,11 +472,11 @@ public class XukashBotClient implements ClientModInitializer {
                 // oscillating between nearby blocks while the player is lining up.
                 float yawError = wrapDegrees(wantedYaw - player.getYaw());
                 float pitchError = wantedPitch - player.getPitch();
-                player.setYaw(player.getYaw() + clampTurn(yawError, 1.15F));
-                player.setPitch(player.getPitch() + clampTurn(pitchError, 0.9F));
+                player.setYaw(player.getYaw() + clampTurn(yawError, 3.0F));
+                player.setPitch(player.getPitch() + clampTurn(pitchError, 2.2F));
 
                 BlockHitResult hit = raycastMinerTarget(client, minerTarget);
-                boolean aimReady = Math.abs(yawError) < 3.0F && Math.abs(pitchError) < 3.0F;
+                boolean aimReady = Math.abs(yawError) < 2.0F && Math.abs(pitchError) < 2.0F;
                 if (hit != null && aimReady) {
                     minerStatus = "ДОБЫВАЮ " + Registries.BLOCK.getId(state.getBlock()).getPath();
                     if (!minerTarget.equals(minerBreakingTarget)) {
@@ -486,7 +487,7 @@ public class XukashBotClient implements ClientModInitializer {
                     client.interactionManager.updateBlockBreakingProgress(minerTarget, hit.getSide());
                     if (minerSwingTicks-- <= 0) {
                         player.swingHand(Hand.MAIN_HAND);
-                        minerSwingTicks = 6 + RANDOM.nextInt(3);
+                        minerSwingTicks = 4 + RANDOM.nextInt(2);
                     }
                     client.options.attackKey.setPressed(false);
                 } else if (hit != null) {
@@ -510,7 +511,7 @@ public class XukashBotClient implements ClientModInitializer {
             minerScanTicks--;
             return;
         }
-        minerScanTicks = 10;
+        minerScanTicks = 3;
         minerTarget = findMinerTarget(client);
         if (minerTarget == null) {
             minerStatus = "ИЩУ РЕСУРСЫ И ПРОКЛАДЫВАЮ ПУТЬ";
@@ -572,7 +573,7 @@ public class XukashBotClient implements ClientModInitializer {
         }
 
         float steerYaw = current + clampTurn(difference, 70.0F) + chosenOffset;
-        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 1.15F));
+        player.setYaw(current + clampTurn(wrapDegrees(steerYaw - current), 2.8F));
         player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.8F));
         client.options.forwardKey.setPressed(true);
         client.options.sprintKey.setPressed(sprintEnabled && Math.hypot(dx, dz) > 9.0 && bestScore > 0);
