@@ -60,7 +60,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pvpAttackDelay = 0;
     private static int pvpJumpDelay = 0;
     private static int pvpUseDelay = 0;
-    private static final Random RANDOM = new Random();
+    private static float minerYawVelocity = 0.0F;
+    private static float minerPitchVelocity = 0.0F;
 
     private static float targetYaw;
     private static int decisionTicks;
