@@ -7,19 +7,19 @@ import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 560;
-    private static final int PANEL_HEIGHT = 390;
+    private static final int PANEL_WIDTH = 520;
+    private static final int PANEL_HEIGHT = 360;
 
     public BotScreen() {
         super(Text.literal("BOT FARM"));
     }
 
-    private int panelWidth() { return Math.min(PANEL_WIDTH, Math.max(280, width - 24)); }
-    private int panelHeight() { return Math.min(PANEL_HEIGHT, Math.max(260, height - 16)); }
+    private int panelWidth() { return Math.min(PANEL_WIDTH, Math.max(280, width - 32)); }
+    private int panelHeight() { return Math.min(PANEL_HEIGHT, Math.max(300, height - 24)); }
     private int panelX() { return (width - panelWidth()) / 2; }
     private int panelY() { return (height - panelHeight()) / 2; }
-    private int contentX() { return panelX() + 140; }
-    private int contentWidth() { return panelWidth() - 156; }
+    private int contentX() { return panelX() + 132; }
+    private int contentWidth() { return panelWidth() - 148; }
 
     @Override
     protected void init() {
@@ -28,7 +28,7 @@ public class BotScreen extends Screen {
         int w = contentWidth();
         int gap = 8;
         int half = (w - gap) / 2;
-        int y = panelY() + 245;
+        int y = panelY() + panelHeight() - 130;
 
         addDrawableChild(new CrateButton(x, y, half, 32,
             XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ ХОДЬБУ" : "▶  ЗАПУСТИТЬ ХОДЬБУ",
@@ -60,10 +60,10 @@ public class BotScreen extends Screen {
         context.fill(x - 3, y - 3, right + 3, bottom + 3, 0xFF080B10);
         context.fill(x - 1, y - 1, right + 1, bottom + 1, 0xFFC49A58);
         context.fill(x, y, right, bottom, 0xFF171D27);
-        context.fill(x, y, right, y + 58, 0xFF10151E);
-        context.fill(x, y + 56, right, y + 59, 0xFFC49A58);
-        context.fill(x, y + 59, side, bottom, 0xFF111720);
-        context.fill(side - 1, y + 59, side + 1, bottom, 0xFF303A49);
+        context.fill(x, y, right, y + 52, 0xFF10151E);
+        context.fill(x, y + 50, right, y + 53, 0xFFC49A58);
+        context.fill(x, y + 53, side, bottom, 0xFF111720);
+        context.fill(side - 1, y + 53, side + 1, bottom, 0xFF303A49);
 
         context.drawText(textRenderer, "♛", x + 15, y + 13, 0xFFE0B65F, true);
         context.drawText(textRenderer, "BOT FARM", x + 42, y + 10, 0xFFF4E8D2, true);
@@ -75,26 +75,26 @@ public class BotScreen extends Screen {
             right - 124, y + 23, 0xFFE0E6ED, false);
 
         context.drawText(textRenderer, "МОДУЛИ", x + 14, y + 75, 0xFFE1BC78, true);
-        drawNav(context, x + 10, y + 94, 106, "⌂  Главная", true);
-        drawNav(context, x + 10, y + 131, 106, "⛏  Шахтёр", false);
-        drawNav(context, x + 10, y + 168, 106, "♣  Ферма", false);
-        drawNav(context, x + 10, y + 205, 106, "⚙  Настройки", false);
-        context.drawText(textRenderer, "1.21.4", x + 14, bottom - 20, 0xFF738193, false);
+        drawNav(context, x + 8, y + 88, 102, "⌂  Главная", true);
+        drawNav(context, x + 8, y + 124, 102, "⛏  Шахтёр", false);
+        drawNav(context, x + 8, y + 160, 102, "♣  Ферма", false);
+        drawNav(context, x + 8, y + 196, 102, "⚙  Настройки", false);
+        context.drawText(textRenderer, "FABRIC  ·  1.21.4", x + 12, bottom - 20, 0xFF738193, false);
 
         context.drawText(textRenderer, "ПАНЕЛЬ УПРАВЛЕНИЯ", mainX, y + 75, 0xFFF0F3F7, true);
         context.drawText(textRenderer, "Выбери режим работы бота", mainX, y + 92, 0xFF98A5B5, false);
 
-        int cardTop = y + 111, gap = 8, cardW = (mainW - gap) / 2;
-        drawModuleCard(context, mainX, cardTop, cardW, 68, "ХОДЬБА",
+        int cardTop = y + 104, gap = 8, cardW = (mainW - gap) / 2;
+        drawModuleCard(context, mainX, cardTop, cardW, 62, "ХОДЬБА",
             "Самостоятельное движение", "Обход препятствий",
             XukashBotClient.enabled() ? "АКТИВЕН" : "ГОТОВ",
             XukashBotClient.enabled() ? 0xFF8DD9A9 : 0xFFB7C2CF, 0xFFBE9656);
-        drawModuleCard(context, mainX + cardW + gap, cardTop, cardW, 68, "ШАХТЁР",
+        drawModuleCard(context, mainX + cardW + gap, cardTop, cardW, 62, "ШАХТЁР",
             "Камень и руды в шахте", XukashBotClient.minerStatus(),
             XukashBotClient.minerEnabled() ? "АКТИВЕН" : "ГОТОВ",
             XukashBotClient.minerEnabled() ? 0xFF8DD9A9 : 0xFFB7C2CF, 0xFFBE9656);
 
-        drawModuleCard(context, mainX, cardTop + 76, mainW, 48, "ФЕРМА",
+        drawModuleCard(context, mainX, cardTop + 70, mainW, 42, "ФЕРМА",
             "Сбор культур и сдача урожая NPC", "Модуль будет добавлен позже",
             "В ПЛАНАХ", 0xFFE1BC78, 0xFF465465);
         super.render(context, mouseX, mouseY, delta);
