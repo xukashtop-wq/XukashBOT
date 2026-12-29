@@ -71,6 +71,9 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean pvpPrePotionPending = false;
     private static int pvpPrePotionTicks = 0;
     private static int pvpPotionSlot = -1;
+    private static boolean pvpPreSplashPending = false;
+    private static int pvpPreSplashTicks = 0;
+    private static boolean pvpRetreatLocked = false;
     private static int pvpSwordSlot = -1;
     private static int pvpPearlTicks = 0;
     private static int pvpPearlCooldown = 0;
@@ -351,6 +354,7 @@ public class XukashBotClient implements ClientModInitializer {
                 player.getInventory().setSelectedSlot(pvpSwordSlot);
             }
         }
+        if (pvpRetreatLocked && player.getHealth() >= 12.0F) pvpRetreatLocked = false;
 
         float health = player.getHealth();
         int food = player.getHungerManager().getFoodLevel();
@@ -383,9 +387,29 @@ public class XukashBotClient implements ClientModInitializer {
             pvpPrePotionPending = false;
         }
 
-        // Find the opponent before deciding whether to retreat or keep fighting.
+        // Throw a splash buff potion at the bot's feet before entering combat.
+        if (pvpPreSplashPending) {
+            int splashSlot = findHotbarItem(player, net.minecraft.item.Items.SPLASH_POTION);
+            if (splashSlot >= 0) {
+                if (pvpPreSplashTicks == 0) {
+                    player.getInventory().setSelectedSlot(splashSlot);
+                    player.setPitch(80.0F);
+                    setBotKey(client.options.useKey, true);
+                    pvpPreSplashTicks = 1;
+                } else {
+                    setBotKey(client.options.useKey, false);
+                    pvpPreSplashPending = false;
+                    pvpPreSplashTicks = 0;
+                    if (pvpSwordSlot >= 0) player.getInventory().setSelectedSlot(pvpSwordSlot);
+                }
+                return;
+            }
+            pvpPreSplashPending = false;
+        }
+
+        // Find the nearest visible opponent within the configured 20-block detection radius.
         net.minecraft.entity.player.PlayerEntity target = null;
-        double nearestSq = 12.0D * 12.0D;
+        double nearestSq = 20.0D * 20.0D;
         for (var candidate : client.world.getPlayers()) {
             if (candidate == player || !candidate.isAlive() || candidate.isSpectator()) continue;
             double d = player.squaredDistanceTo(candidate);
@@ -441,7 +465,9 @@ public class XukashBotClient implements ClientModInitializer {
             pvpLastTargetZ = target.getZ();
         }
 
-        boolean retreat = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
+        boolean shouldDisengage = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
+        if (!pvpRetreatLocked && shouldDisengage) pvpRetreatLocked = true;
+        boolean retreat = pvpRetreatLocked;
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
 
@@ -550,8 +576,8 @@ public class XukashBotClient implements ClientModInitializer {
         // Keep combo pressure at normal melee reach. Critical styles use a tighter
         // spacing window, but never sacrifice target tracking to slow camera easing.
         boolean criticalMode = pvpMode == 0 || pvpMode == 2;
-        double preferredRange = criticalMode ? 2.05D : 2.55D;
-        double retreatRange = criticalMode ? 1.42D : 1.72D;
+        double preferredRange = criticalMode ? 2.35D : 2.70D;
+        double retreatRange = criticalMode ? 1.85D : 2.15D;
         boolean closing = horizontal > preferredRange;
         boolean tooClose = horizontal < retreatRange;
         boolean combatRange = !closing && !tooClose;
@@ -1323,6 +1349,9 @@ public class XukashBotClient implements ClientModInitializer {
         pvpPrePotionPending = true;
         pvpPrePotionTicks = 0;
         pvpPotionSlot = -1;
+        pvpPreSplashPending = true;
+        pvpPreSplashTicks = 0;
+        pvpRetreatLocked = false;
         pvpSwordSlot = -1;
         pvpPearlTicks = 0;
         pvpPearlCooldown = 0;
@@ -1333,6 +1362,7 @@ public class XukashBotClient implements ClientModInitializer {
         pvpEating = false;
         pvpEatStarted = false;
         pvpEatingSlot = -1;
+        pvpRetreatLocked = false;
         pvpYawVelocity = 0.0F;
         pvpPitchVelocity = 0.0F;
         release();
