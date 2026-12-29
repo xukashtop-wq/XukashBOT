@@ -169,7 +169,7 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Aim a little farther along the route, rather than snapping the camera
         // toward every adjacent grid cell. This prevents left-right micro-corrections.
-        int lookAhead = Math.min(walkPathIndex + 2, walkPath.size() - 1);
+        int lookAhead = Math.min(walkPathIndex + 1, walkPath.size() - 1);
         BlockPos target = walkPath.get(lookAhead);
         BlockPos next = walkPath.get(walkPathIndex);
         double dx = target.getX() + 0.5 - player.getX();
@@ -200,8 +200,8 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Angular acceleration/deceleration: avoid an instant fixed-rate turn
         // that overshoots waypoints and creates a left-right oscillation.
-        float wantedYawSpeed = clampTurn(yawError * 0.24F, 5.2F);
-        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.68F);
+        float wantedYawSpeed = clampTurn(yawError * 0.20F, 4.2F);
+        walkYawVelocity += clampTurn(wantedYawSpeed - walkYawVelocity, 0.58F);
         if (Math.abs(yawError) < 0.45F && Math.abs(walkYawVelocity) < 0.35F) {
             walkYawVelocity = 0.0F;
         }
@@ -223,7 +223,7 @@ public class XukashBotClient implements ClientModInitializer {
         // strafing or random yaw offsets while a valid waypoint path exists.
         boolean facingRoute = Math.abs(yawError) < 78.0F;
         // Keep moving through ordinary bends; only pause for a near U-turn.
-        setBotKey(client.options.forwardKey, Math.abs(yawError) < 118.0F || climbing);
+        setBotKey(client.options.forwardKey, Math.abs(yawError) < 82.0F || climbing);
         setBotKey(client.options.backKey, false);
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
@@ -232,7 +232,7 @@ public class XukashBotClient implements ClientModInitializer {
         // clear, straight section; never toggle it every few ticks.
         walkPaceTicks++;
         boolean runPhase = (walkPaceTicks % 300) < 105;
-        boolean clearRun = lookAhead > walkPathIndex + 2 && Math.abs(yawError) < 9.0F;
+        boolean clearRun = lookAhead > walkPathIndex && Math.abs(yawError) < 12.0F;
         setBotKey(client.options.sprintKey, sprintEnabled && runPhase && facingRoute
                 && clearRun && !stepUp && !climbing);
         setBotKey(client.options.attackKey, false);
@@ -310,7 +310,47 @@ public class XukashBotClient implements ClientModInitializer {
             if (cursor == null) return Collections.emptyList();
         }
         Collections.reverse(path);
-        return path;
+        return smoothWanderPath(client, path);
+    }
+
+    /**
+     * Remove grid-like zigzags from the BFS route. Keep the furthest waypoint
+     * that can be reached in a straight, collision-free corridor, then repeat.
+     */
+    private static List<BlockPos> smoothWanderPath(MinecraftClient client, List<BlockPos> raw) {
+        if (raw.size() < 3) return raw;
+        List<BlockPos> smooth = new ArrayList<>();
+        int anchor = 0;
+        while (anchor < raw.size()) {
+            int chosen = anchor + 1;
+            for (int candidate = raw.size() - 1; candidate > anchor + 1; candidate--) {
+                if (hasClearWalkSegment(client, raw.get(anchor), raw.get(candidate))) {
+                    chosen = candidate;
+                    break;
+                }
+            }
+            smooth.add(raw.get(chosen));
+            anchor = chosen;
+        }
+        return smooth;
+    }
+
+    private static boolean hasClearWalkSegment(MinecraftClient client, BlockPos from, BlockPos to) {
+        double dx = to.getX() - from.getX();
+        double dz = to.getZ() - from.getZ();
+        double distance = Math.hypot(dx, dz);
+        int samples = Math.max(2, (int)Math.ceil(distance * 3.0));
+        int previousY = from.getY();
+        for (int i = 1; i <= samples; i++) {
+            double t = (double)i / samples;
+            int x = (int)Math.floor(from.getX() + 0.5 + dx * t);
+            int z = (int)Math.floor(from.getZ() + 0.5 + dz * t);
+            BlockPos feet = new BlockPos(x, to.getY(), z);
+            if (!isWalkableFeet(client, feet)) return false;
+            if (Math.abs(feet.getY() - previousY) > 1) return false;
+            previousY = feet.getY();
+        }
+        return true;
     }
 
     private static final int[][] WALK_DIRECTIONS = {
