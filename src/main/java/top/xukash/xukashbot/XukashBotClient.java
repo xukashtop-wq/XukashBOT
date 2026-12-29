@@ -551,7 +551,7 @@ public class XukashBotClient implements ClientModInitializer {
                 pvpPathScanTicks = 0;
                 pvpPathTargetId = target.getId();
             }
-            if (pvpPathScanTicks-- <= 0 || pvpPath.isEmpty() || pvpPathIndex >= pvpPath.size()) {
+            if (pvpPathScanTicks-- <= 0) {
                 pvpPath.clear();
                 pvpPath.addAll(findPvpPath(client, target));
                 pvpPathIndex = 0;
