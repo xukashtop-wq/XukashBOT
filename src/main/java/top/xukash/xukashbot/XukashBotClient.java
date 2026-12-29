@@ -412,12 +412,15 @@ public class XukashBotClient implements ClientModInitializer {
         double desiredRange = 3.5D;
         boolean closing = distance > 4.0D;
         boolean tooClose = distance < 3.0D;
+        boolean orbit = !closing && !tooClose;
+        if (pvpStrafeTicks > 0) pvpStrafeTicks--;
+        else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 18 + RANDOM.nextInt(16); }
 
         // Close distance decisively with sprint; avoid running straight through the opponent.
         setBotKey(client.options.forwardKey, closing);
         setBotKey(client.options.backKey, tooClose);
-        setBotKey(client.options.leftKey, false);
-        setBotKey(client.options.rightKey, false);
+        setBotKey(client.options.leftKey, orbit && pvpStrafeLeft);
+        setBotKey(client.options.rightKey, orbit && !pvpStrafeLeft);
 
         // Client requests attacks up to five blocks; the server decides its actual reach.
         boolean inReach = player.squaredDistanceTo(target) <= 5.0D * 5.0D;
@@ -432,7 +435,7 @@ public class XukashBotClient implements ClientModInitializer {
         boolean jumpForCrit = preparingCrit && player.isOnGround() && pvpJumpDelay == 0
                 && pvpAttackDelay <= 1 && attackReady && !closing;
         setBotKey(client.options.jumpKey, jumpForCrit);
-        boolean sprintingMovement = closing || tooClose;
+        boolean sprintingMovement = closing || tooClose || orbit;
         setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && preparingCrit && !player.isOnGround()));
 
         boolean shouldAttack;
