@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "xukashbot",
   "version": "${version}",
-  "name": "Bot Farm",
-  "description": "Клиентский мод автономного реалистичного передвижения игрока.",
+  "name": "Bot Help",
+  "description": "Вспомогательный клиент с модулями ходьбы, добычи, фермы и PvP.",
   "authors": [
     "Xukash"
   ],
