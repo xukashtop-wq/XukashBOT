@@ -332,6 +332,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static void tickPvp(MinecraftClient client) {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
+        if (pvpSwordSlot < 0) pvpSwordSlot = findSwordSlot(player);
 
         if (pvpAttackDelay > 0) pvpAttackDelay--;
         if (pvpJumpDelay > 0) pvpJumpDelay--;
