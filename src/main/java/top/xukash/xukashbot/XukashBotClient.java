@@ -7,6 +7,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.CropBlock;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.entity.decoration.DisplayEntity;
@@ -37,6 +38,16 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean sprintEnabled = true;
     private static boolean pvpEnabled = false;
     private static boolean minerEnabled = false;
+    private static boolean farmerEnabled = false;
+    private static int farmerWarpTicks = 0;
+    private static int farmerScanTicks = 0;
+    private static BlockPos farmerTarget = null;
+    private static BlockPos farmerBreakingTarget = null;
+    private static float farmerYawVelocity = 0.0F;
+    // Inclusive farm cuboid: (-56, 97, 123) to (-14, 100, 167).
+    private static final int FARM_MIN_X = -56, FARM_MAX_X = -14;
+    private static final int FARM_MIN_Y = 97, FARM_MAX_Y = 100;
+    private static final int FARM_MIN_Z = 123, FARM_MAX_Z = 167;
     private static int minerWarpTicks = 0;
     private static int minerScanTicks = 0;
     private static BlockPos minerTarget = null;
@@ -143,6 +154,7 @@ public class XukashBotClient implements ClientModInitializer {
             }
             if (pvpEnabled) { tickPvp(client); return; }
             if (minerEnabled) { tickMiner(client); return; }
+            if (farmerEnabled) { tickFarmer(client); return; }
             if (enabled) tickAutonomousWalker(client); else release();
         });
     }
@@ -345,6 +357,146 @@ public class XukashBotClient implements ClientModInitializer {
         } else {
             minerStatus = "МАРШРУТ К РЕСУРСУ";
             minerEmptyTicks = 0;
+        }
+    }
+
+
+    private static void tickFarmer(MinecraftClient client) {
+        var player = client.player;
+        if (player == null || client.world == null || client.interactionManager == null) {
+            release();
+            return;
+        }
+        if (farmerWarpTicks > 0) {
+            farmerWarpTicks--;
+            setBotKey(client.options.forwardKey, false);
+            setBotKey(client.options.sprintKey, false);
+            return;
+        }
+
+        if (farmerTarget != null) {
+            var state = client.world.getBlockState(farmerTarget);
+            if (!isFarmCrop(state) || !isMatureFarmCrop(state)) {
+                stopFarmerBreaking(client);
+                farmerTarget = null;
+                farmerScanTicks = 2;
+            } else {
+                double dx = farmerTarget.getX() + 0.5 - player.getX();
+                double dz = farmerTarget.getZ() + 0.5 - player.getZ();
+                double horizontal = Math.hypot(dx, dz);
+                double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(farmerTarget));
+                if (horizontal > 3.0 || distance > 4.0) {
+                    stopFarmerBreaking(client);
+                    steerMinerToward(client, farmerTarget);
+                    return;
+                }
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                setBotKey(client.options.jumpKey, false);
+                float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                float wantedPitch = (float)-Math.toDegrees(Math.atan2(
+                    farmerTarget.getY() + 0.45 - player.getEyeY(), Math.max(0.001, horizontal)));
+                float yawError = wrapDegrees(wantedYaw - player.getYaw());
+                float pitchError = wantedPitch - player.getPitch();
+                float desiredYawSpeed = clampTurn(yawError * 0.24F, 5.0F);
+                farmerYawVelocity += clampTurn(desiredYawSpeed - farmerYawVelocity, 0.65F);
+                player.setYaw(player.getYaw() + farmerYawVelocity);
+                player.setPitch(player.getPitch() + clampTurn(pitchError * 0.18F, 2.0F));
+                BlockHitResult hit = raycastMinerTarget(client, farmerTarget);
+                if (hit != null && Math.abs(yawError) < 2.0F && Math.abs(pitchError) < 2.0F) {
+                    if (!farmerTarget.equals(farmerBreakingTarget)) {
+                        stopFarmerBreaking(client);
+                        client.interactionManager.attackBlock(farmerTarget, hit.getSide());
+                        farmerBreakingTarget = farmerTarget.toImmutable();
+                    }
+                    client.interactionManager.updateBlockBreakingProgress(farmerTarget, hit.getSide());
+                    player.swingHand(Hand.MAIN_HAND);
+                } else if (hit == null) {
+                    stopFarmerBreaking(client);
+                    farmerTarget = null;
+                    farmerScanTicks = 4;
+                }
+                return;
+            }
+        }
+
+        setBotKey(client.options.forwardKey, false);
+        setBotKey(client.options.sprintKey, false);
+        setBotKey(client.options.jumpKey, false);
+        if (farmerScanTicks-- > 0) return;
+        farmerScanTicks = 8;
+        farmerTarget = findFarmerTarget(client);
+        if (farmerTarget == null) {
+            farmerYawVelocity = 0.0F;
+            return;
+        }
+        double dx = farmerTarget.getX() + 0.5 - player.getX();
+        double dz = farmerTarget.getZ() + 0.5 - player.getZ();
+        if (Math.hypot(dx, dz) > 3.0) steerMinerToward(client, farmerTarget);
+    }
+
+    private static boolean isFarmCrop(net.minecraft.block.BlockState state) {
+        return state.getBlock() instanceof CropBlock;
+    }
+
+    private static boolean isMatureFarmCrop(net.minecraft.block.BlockState state) {
+        if (!(state.getBlock() instanceof CropBlock crop)) return false;
+        return state.get(CropBlock.AGE) >= crop.getMaxAge();
+    }
+
+    private static BlockPos findFarmerTarget(MinecraftClient client) {
+        var player = client.player;
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int x = FARM_MIN_X; x <= FARM_MAX_X; x++) {
+            for (int y = FARM_MIN_Y; y <= FARM_MAX_Y; y++) {
+                for (int z = FARM_MIN_Z; z <= FARM_MAX_Z; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    var state = client.world.getBlockState(pos);
+                    if (!isFarmCrop(state) || !isMatureFarmCrop(state)) continue;
+                    double distance = player.squaredDistanceTo(Vec3d.ofCenter(pos));
+                    if (distance < bestDistance && raycastMinerTarget(client, pos) != null) {
+                        bestDistance = distance;
+                        best = pos.toImmutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void stopFarmerBreaking(MinecraftClient client) {
+        if (client.interactionManager != null && farmerBreakingTarget != null) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        farmerBreakingTarget = null;
+    }
+
+    public static boolean farmerEnabled() { return farmerEnabled; }
+
+    public static void toggleFarmer() {
+        farmerEnabled = !farmerEnabled;
+        if (farmerEnabled) {
+            enabled = false;
+            minerEnabled = false;
+            pvpEnabled = false;
+            walkPath.clear();
+            walkPathIndex = 0;
+            farmerTarget = null;
+            farmerBreakingTarget = null;
+            farmerScanTicks = 0;
+            farmerYawVelocity = 0.0F;
+            release();
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && client.player.networkHandler != null) {
+                client.player.networkHandler.sendChatCommand("warp farm");
+                farmerWarpTicks = 80;
+            }
+        } else {
+            farmerWarpTicks = 0;
+            farmerTarget = null;
+            stopFarmerBreaking(MinecraftClient.getInstance());
+            release();
         }
     }
 
