@@ -511,14 +511,13 @@ public class XukashBotClient implements ClientModInitializer {
                 }
             }
 
-            // Prefer a golden apple at low HP; if unavailable, eat ordinary food when hunger permits.
+            // In PvP, recover only with golden apples (normal or enchanted).
             if (!pvpEating && pvpPearlTicks == 0) {
                 int foodSlot = -1;
                 if (health <= 10.0F) {
                     foodSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
                     if (foodSlot < 0) foodSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
                 }
-                if (foodSlot < 0 && food <= 18) foodSlot = findFoodSlot(player);
                 if (foodSlot >= 0) {
                     pvpEating = true;
                     pvpEatStarted = false;
