@@ -42,9 +42,9 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean farmerEnabled = false;
     private static int farmerWarpTicks = 0;
     // CONFIG: set the center of the base and the permitted farming radius.
-    private static final double FARM_BASE_X = 0.0; // TODO: base X
-    private static final double FARM_BASE_Y = 64.0; // TODO: base Y
-    private static final double FARM_BASE_Z = 0.0; // TODO: base Z
+    private static final double FARM_BASE_X = Double.NaN; // TODO: base X
+    private static final double FARM_BASE_Y = Double.NaN; // TODO: base Y
+    private static final double FARM_BASE_Z = Double.NaN; // TODO: base Z
     private static final double FARM_RADIUS = 15.0; // TODO: radius in blocks
     private static final int FARM_IDLE_WAIT_SECONDS = 30; // TODO: idle wait
     private static int farmerPhase = 0;
@@ -368,6 +368,11 @@ public class XukashBotClient implements ClientModInitializer {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
         stopFarmerMovement(client);
+        // Keep the module inert until the user fills in the three base coordinates.
+        if (!Double.isFinite(FARM_BASE_X) || !Double.isFinite(FARM_BASE_Y) || !Double.isFinite(FARM_BASE_Z)) {
+            stopFarmerBreaking(client);
+            return;
+        }
         Vec3d base = new Vec3d(FARM_BASE_X + 0.5, FARM_BASE_Y, FARM_BASE_Z + 0.5);
         double radiusSq = FARM_RADIUS * FARM_RADIUS;
         double baseDistanceSq = player.getPos().squaredDistanceTo(base);
