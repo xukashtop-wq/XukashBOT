@@ -941,13 +941,24 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
     private static void restorePhysicalKeyState(MinecraftClient client, KeyBinding binding) {
-        InputUtil.Key key = binding.getBoundKey();
         long window = client.getWindow().getHandle();
-        boolean physicallyDown;
-        if (key.getCategory() == InputUtil.Type.MOUSE) {
-            physicallyDown = GLFW.glfwGetMouseButton(window, key.getCode()) == GLFW.GLFW_PRESS;
-        } else {
-            physicallyDown = GLFW.glfwGetKey(window, key.getCode()) == GLFW.GLFW_PRESS;
+        boolean physicallyDown = false;
+
+        // Resolve the binding through the public matching API (Yarn 1.21.4
+        // does not expose a getBoundKey accessor).
+        for (int code = GLFW.GLFW_KEY_SPACE; code <= GLFW.GLFW_KEY_LAST; code++) {
+            if (binding.matchesKey(code, 0)) {
+                physicallyDown = GLFW.glfwGetKey(window, code) == GLFW.GLFW_PRESS;
+                break;
+            }
+        }
+        if (!physicallyDown) {
+            for (int button = 0; button <= GLFW.GLFW_MOUSE_BUTTON_LAST; button++) {
+                if (binding.matchesMouse(button)) {
+                    physicallyDown = GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS;
+                    break;
+                }
+            }
         }
         binding.setPressed(physicallyDown);
     }
