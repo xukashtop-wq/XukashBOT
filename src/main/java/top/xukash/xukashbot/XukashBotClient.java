@@ -387,8 +387,21 @@ public class XukashBotClient implements ClientModInitializer {
                 double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(farmerTarget));
                 if (horizontal > 3.0 || distance > 4.0) {
                     stopFarmerBreaking(client);
-                    // Walk toward the next crop; the target is always inside the farm cuboid.
-                    steerMinerToward(client, farmerTarget);
+                    // Directly walk toward a crop inside the farm rectangle. A straight
+                    // segment between two points in this rectangle stays inside it.
+                    boolean insideFarmXZ = player.getX() >= FARM_MIN_X && player.getX() <= FARM_MAX_X + 1.0
+                        && player.getZ() >= FARM_MIN_Z && player.getZ() <= FARM_MAX_Z + 1.0;
+                    if (!insideFarmXZ) {
+                        setBotKey(client.options.forwardKey, false);
+                        setBotKey(client.options.sprintKey, false);
+                        return;
+                    }
+                    float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                    float yawError = wrapDegrees(wantedYaw - player.getYaw());
+                    player.setYaw(player.getYaw() + clampTurn(yawError * 0.22F, 4.0F));
+                    setBotKey(client.options.forwardKey, true);
+                    setBotKey(client.options.sprintKey, horizontal > 6.0);
+                    setBotKey(client.options.jumpKey, false);
                     return;
                 }
                 // Keep moving through the crop rows while harvesting reachable crops.
@@ -438,7 +451,17 @@ public class XukashBotClient implements ClientModInitializer {
         }
         double dx = farmerTarget.getX() + 0.5 - player.getX();
         double dz = farmerTarget.getZ() + 0.5 - player.getZ();
-        if (Math.hypot(dx, dz) > 3.0) steerMinerToward(client, farmerTarget);
+        if (Math.hypot(dx, dz) > 3.0) {
+            boolean insideFarmXZ = player.getX() >= FARM_MIN_X && player.getX() <= FARM_MAX_X + 1.0
+                && player.getZ() >= FARM_MIN_Z && player.getZ() <= FARM_MAX_Z + 1.0;
+            if (insideFarmXZ) {
+                float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+                float yawError = wrapDegrees(wantedYaw - player.getYaw());
+                player.setYaw(player.getYaw() + clampTurn(yawError * 0.22F, 4.0F));
+                setBotKey(client.options.forwardKey, true);
+                setBotKey(client.options.sprintKey, Math.hypot(dx, dz) > 6.0);
+            }
+        }
     }
 
     private static boolean isFarmCrop(net.minecraft.block.BlockState state) {
