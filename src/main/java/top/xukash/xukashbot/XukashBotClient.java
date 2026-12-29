@@ -324,21 +324,23 @@ public class XukashBotClient implements ClientModInitializer {
         if (pvpAttackDelay > 0) pvpAttackDelay--;
         if (pvpJumpDelay > 0) pvpJumpDelay--;
         if (pvpUseDelay > 0) pvpUseDelay--;
-        if (pvpRetreatTicks > 0) pvpRetreatTicks--;
 
-        int food = player.getHungerManager().getFoodLevel();
         float health = player.getHealth();
-        int slot = -1;
+        int food = player.getHungerManager().getFoodLevel();
+
+        // Recover only when needed; pause combat while consuming.
+        int useSlot = -1;
         if (health <= 8.0F) {
-            slot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
-            if (slot < 0) slot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+            useSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+            if (useSlot < 0) useSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
         }
-        if (slot < 0 && food <= 16) slot = findFoodSlot(player);
-        if (slot >= 0 && !player.isUsingItem()) {
-            player.getInventory().setSelectedSlot(slot);
+        if (useSlot < 0 && food <= 16) useSlot = findFoodSlot(player);
+        if (useSlot >= 0 && !player.isUsingItem()) {
+            player.getInventory().setSelectedSlot(useSlot);
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.backKey, false);
             setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.jumpKey, false);
             setBotKey(client.options.attackKey, false);
             setBotKey(client.options.useKey, true);
             return;
@@ -349,8 +351,8 @@ public class XukashBotClient implements ClientModInitializer {
         double nearestSq = 12.0D * 12.0D;
         for (var candidate : client.world.getPlayers()) {
             if (candidate == player || !candidate.isAlive() || candidate.isSpectator()) continue;
-            double distance = player.squaredDistanceTo(candidate);
-            if (distance <= nearestSq && player.canSee(candidate)) { nearestSq = distance; target = candidate; }
+            double d = player.squaredDistanceTo(candidate);
+            if (d <= nearestSq && player.canSee(candidate)) { nearestSq = d; target = candidate; }
         }
         if (target == null) {
             setBotKey(client.options.forwardKey, false);
@@ -360,8 +362,8 @@ public class XukashBotClient implements ClientModInitializer {
             setBotKey(client.options.sprintKey, false);
             setBotKey(client.options.jumpKey, false);
             setBotKey(client.options.attackKey, false);
-            pvpYawVelocity *= 0.5F;
-            pvpPitchVelocity *= 0.5F;
+            pvpYawVelocity *= 0.65F;
+            pvpPitchVelocity *= 0.65F;
             return;
         }
 
@@ -370,36 +372,33 @@ public class XukashBotClient implements ClientModInitializer {
         double dz = target.getZ() - player.getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         double distance = Math.sqrt(nearestSq);
-        boolean retreat = health <= 7.0F || (health <= 9.0F && target.getHealth() > health + 3.0F);
+
+        // Disengage at critical health, or when badly outmatched at low health.
+        boolean retreat = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
 
-        // Smooth angular acceleration: ease into the target instead of snapping.
         float yawError = wrapDegrees(wantedYaw - player.getYaw());
-        float desiredYawSpeed = clampTurn(yawError * 0.22F, 4.2F);
-        pvpYawVelocity += clampTurn(desiredYawSpeed - pvpYawVelocity, 0.42F);
+        float desiredYawSpeed = clampTurn(yawError * 0.19F, 3.6F);
+        pvpYawVelocity += clampTurn(desiredYawSpeed - pvpYawVelocity, 0.32F);
         float pitchError = wantedPitch - player.getPitch();
-        float desiredPitchSpeed = clampTurn(pitchError * 0.18F, 2.4F);
-        pvpPitchVelocity += clampTurn(desiredPitchSpeed - pvpPitchVelocity, 0.28F);
-        if (Math.abs(yawError) < 0.18F && Math.abs(pvpYawVelocity) < 0.16F) pvpYawVelocity = 0.0F;
-        if (Math.abs(pitchError) < 0.18F && Math.abs(pvpPitchVelocity) < 0.14F) pvpPitchVelocity = 0.0F;
+        float desiredPitchSpeed = clampTurn(pitchError * 0.16F, 2.0F);
+        pvpPitchVelocity += clampTurn(desiredPitchSpeed - pvpPitchVelocity, 0.22F);
 
         if (retreat) {
-            // Turn away smoothly and sprint out; stop attacking while recovering.
             float escapeYaw = wantedYaw + 180.0F;
             float escapeError = wrapDegrees(escapeYaw - player.getYaw());
-            float escapeSpeed = clampTurn(escapeError * 0.20F, 4.0F);
-            pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.38F);
+            float escapeSpeed = clampTurn(escapeError * 0.18F, 3.8F);
+            pvpYawVelocity += clampTurn(escapeSpeed - pvpYawVelocity, 0.34F);
             player.setYaw(player.getYaw() + pvpYawVelocity);
-            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.8F));
+            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 1.4F));
             setBotKey(client.options.forwardKey, true);
             setBotKey(client.options.backKey, false);
             setBotKey(client.options.leftKey, false);
             setBotKey(client.options.rightKey, false);
             setBotKey(client.options.sprintKey, true);
-            setBotKey(client.options.jumpKey, player.isOnGround() && pvpJumpDelay == 0);
+            setBotKey(client.options.jumpKey, false);
             setBotKey(client.options.attackKey, false);
-            pvpRetreatTicks = Math.max(pvpRetreatTicks, 12);
             return;
         }
 
@@ -408,33 +407,48 @@ public class XukashBotClient implements ClientModInitializer {
 
         boolean criticalMode = pvpMode == 0 || pvpMode == 2;
         boolean comboMode = pvpMode == 1 || pvpMode == 2;
-        double preferredDistance = pvpMode == 0 ? 2.65D : 2.45D;
-        boolean closing = distance > preferredDistance + 0.20D;
-        boolean tooClose = distance < 1.65D;
+        double desiredRange = pvpMode == 0 ? 2.75D : 2.55D;
+        boolean closing = distance > desiredRange + 0.18D;
+        boolean tooClose = distance < 1.9D;
 
-        setBotKey(client.options.backKey, false);
+        // Close distance decisively with sprint; avoid running straight through the opponent.
+        setBotKey(client.options.forwardKey, closing);
+        setBotKey(client.options.backKey, tooClose);
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
-        setBotKey(client.options.forwardKey, closing || tooClose);
-        // Keep sprint engaged whenever the bot is moving in the duel.
-        setBotKey(client.options.sprintKey, closing || tooClose);
-        boolean jumpForCrit = criticalMode && distance <= 3.5D && distance >= 1.8D
-                && player.isOnGround() && pvpJumpDelay == 0 && pvpAttackDelay <= 1;
-        setBotKey(client.options.jumpKey, jumpForCrit);
 
-        boolean criticalWindow = !player.isOnGround() && player.fallDistance > 0.0F
+        boolean inReach = player.squaredDistanceTo(target) <= 3.05D * 3.05D;
+        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.92F;
+        boolean airborneCritical = !player.isOnGround() && player.fallDistance > 0.05F
                 && !player.isClimbing() && !player.isTouchingWater() && !player.isInLava()
                 && !player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS);
-        boolean inReach = player.squaredDistanceTo(target) <= 3.1D * 3.1D;
-        boolean attackReady = player.getAttackCooldownProgress(0.5F) >= 0.90F;
-        boolean shouldAttack = criticalMode ? criticalWindow : attackReady;
-        if (pvpMode == 2 && !criticalWindow && pvpComboStep % 3 == 2) shouldAttack = attackReady;
+
+        // Criticals require a falling hit, not a hit on the way up. Stop sprint briefly
+        // for the vanilla critical-hit condition; sprint resumes immediately after landing.
+        boolean preparingCrit = criticalMode && distance <= 3.4D && distance >= 1.85D;
+        boolean jumpForCrit = preparingCrit && player.isOnGround() && pvpJumpDelay == 0
+                && pvpAttackDelay <= 1 && attackReady && !closing;
+        setBotKey(client.options.jumpKey, jumpForCrit);
+        boolean sprintingMovement = closing || tooClose;
+        setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && preparingCrit && !player.isOnGround()));
+
+        boolean shouldAttack;
+        if (pvpMode == 0) {
+            shouldAttack = airborneCritical && attackReady;
+        } else if (pvpMode == 1) {
+            shouldAttack = attackReady;
+        } else {
+            // Alternate clean falling criticals with cooldown-based combo hits.
+            boolean comboHit = pvpComboStep % 3 == 2;
+            shouldAttack = comboHit ? attackReady : (airborneCritical && attackReady);
+        }
+
         if (inReach && !closing && pvpAttackDelay == 0 && shouldAttack) {
             client.interactionManager.attackEntity(player, target);
             player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-            pvpAttackDelay = criticalWindow ? 7 : (comboMode ? 10 : 12);
+            pvpAttackDelay = airborneCritical ? 7 : (comboMode ? 10 : 12);
             pvpComboStep++;
-            if (player.isOnGround()) pvpJumpDelay = 4;
+            if (player.isOnGround()) pvpJumpDelay = 5;
         }
     }
 
