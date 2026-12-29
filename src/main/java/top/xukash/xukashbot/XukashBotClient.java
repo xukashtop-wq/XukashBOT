@@ -368,6 +368,13 @@ public class XukashBotClient implements ClientModInitializer {
         }
     }
 
+    private static void stopMinerBreaking(MinecraftClient client) {
+        if (client.interactionManager != null && minerBreakingTarget != null) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        minerBreakingTarget = null;
+    }
+
     private static void tickFarmer(MinecraftClient client) {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
@@ -516,14 +523,6 @@ public class XukashBotClient implements ClientModInitializer {
         } else {
             farmerWarpTicks=0; farmerPhase=0; farmerTarget=null; stopFarmerBreaking(MinecraftClient.getInstance()); release();
         }
-    }
-
-
-    private static void stopMinerBreaking(MinecraftClient client) {
-        if (client.interactionManager != null && minerBreakingTarget != null) {
-            client.interactionManager.cancelBlockBreaking();
-        }
-        minerBreakingTarget = null;
     }
 
 
