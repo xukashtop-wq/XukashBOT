@@ -519,6 +519,14 @@ public class XukashBotClient implements ClientModInitializer {
     }
 
 
+    private static void stopMinerBreaking(MinecraftClient client) {
+        if (client.interactionManager != null && minerBreakingTarget != null) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        minerBreakingTarget = null;
+    }
+
+
     private static void tickPvp(MinecraftClient client) {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) {
