@@ -45,7 +45,7 @@ public class XukashBotClient implements ClientModInitializer {
     private static BlockPos farmerBreakingTarget = null;
     private static float farmerYawVelocity = 0.0F;
     private static boolean farmerSweepInitialized = false;
-    private static int farmerSweepRowZ = FARM_MIN_Z;
+    private static int farmerSweepRowZ = 123;
     private static int farmerSweepRowStep = 1;
     private static int farmerSweepDirection = 1;
     // Inclusive farm cuboid: (-56, 97, 123) to (-14, 100, 167).
