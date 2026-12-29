@@ -465,7 +465,7 @@ player.setPitch(35.0F);
         double nx = player.getX() - Math.sin(yaw) * 0.22, nz = player.getZ() + Math.cos(yaw) * 0.22;
         double bx = FARM_BASE_X + 0.5, by = FARM_BASE_Y, bz = FARM_BASE_Z + 0.5;
         double pd = (nx-bx)*(nx-bx) + (player.getY()-by)*(player.getY()-by) + (nz-bz)*(nz-bz);
-        setBotKey(client.options.forwardKey, (returningToBase || pd <= FARM_RADIUS * FARM_RADIUS) && horizontal > 0.25);
+        setBotKey(client.options.forwardKey, (pd <= FARM_RADIUS * FARM_RADIUS) && horizontal > 0.25);
     }
 
     private static BlockPos findNearestRipeWheatOrCarrot(MinecraftClient client) {
