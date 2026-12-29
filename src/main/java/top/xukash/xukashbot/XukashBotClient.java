@@ -385,102 +385,113 @@ public class XukashBotClient implements ClientModInitializer {
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
 
-        boolean insideFarm = player.getX() >= FARM_MIN_X && player.getX() <= FARM_MAX_X + 1.0
-            && player.getZ() >= FARM_MIN_Z && player.getZ() <= FARM_MAX_Z + 1.0
-            && player.getY() >= FARM_MIN_Y - 1.0 && player.getY() <= FARM_MAX_Y + 1.5;
+        // The farm is a strict X/Z rectangle. Do not use the player's Y
+        // coordinate to decide whether they are on the farm: warp platforms
+        // can be one or two blocks above the crop layer.
+        double minX = FARM_MIN_X + 0.65;
+        double maxX = FARM_MAX_X + 0.35;
+        double minZ = FARM_MIN_Z + 0.65;
+        double maxZ = FARM_MAX_Z + 0.35;
+        double px = player.getX();
+        double pz = player.getZ();
+        boolean insideFarmXZ = px >= minX && px <= maxX && pz >= minZ && pz <= maxZ;
 
-        // If /warp farm places the player directly on the field, begin the
-        // sweep immediately. Do not require a mature crop to exist before moving.
-        if (!farmerSweepInitialized && insideFarm) {
-            farmerSweepRowZ = Math.max(FARM_MIN_Z, Math.min(FARM_MAX_Z, (int)Math.floor(player.getZ())));
-            farmerSweepRowStep = 1;
-            farmerSweepDirection = player.getX() < (FARM_MIN_X + FARM_MAX_X + 1.0) * 0.5 ? 1 : -1;
-            farmerSweepInitialized = true;
-        }
-
-        // If the warp lands outside the field, approach a real crop first.
-        if (!insideFarm) {
-            BlockPos nearest = findFarmerTarget(client);
-            if (nearest == null) {
+        // Hard boundary recovery. If knockback, sprint momentum, or a warp
+        // drops the player outside the rectangle, stop harvesting and steer
+        // back to the nearest safe point. Never chase a crop by a diagonal
+        // line that could carry the player farther off the map.
+        if (!insideFarmXZ) {
+            stopFarmerBreaking(client);
+            setBotKey(client.options.attackKey, false);
+            double safeX = Math.max(minX, Math.min(maxX, px));
+            double safeZ = Math.max(minZ, Math.min(maxZ, pz));
+            double backX = safeX - px;
+            double backZ = safeZ - pz;
+            double backDistance = Math.hypot(backX, backZ);
+            if (backDistance < 0.12) {
                 setBotKey(client.options.forwardKey, false);
                 setBotKey(client.options.sprintKey, false);
-                setBotKey(client.options.attackKey, false);
-                stopFarmerBreaking(client);
                 return;
             }
-
-            double dx = nearest.getX() + 0.5 - player.getX();
-            double dz = nearest.getZ() + 0.5 - player.getZ();
-            double distance = Math.hypot(dx, dz);
-            float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
-            float yawError = wrapDegrees(wantedYaw - player.getYaw());
-            player.setYaw(player.getYaw() + clampTurn(yawError * 0.24F, 5.0F));
-            player.setPitch(player.getPitch() + clampTurn(24.0F - player.getPitch(), 2.0F));
-            setBotKey(client.options.forwardKey, distance > 0.9);
-            setBotKey(client.options.sprintKey, distance > 4.0);
-            setBotKey(client.options.attackKey, false);
-            stopFarmerBreaking(client);
+            float backYaw = (float)Math.toDegrees(Math.atan2(-backX, backZ));
+            float backError = wrapDegrees(backYaw - player.getYaw());
+            player.setYaw(player.getYaw() + clampTurn(backError * 0.30F, 5.0F));
+            player.setPitch(player.getPitch() + clampTurn(18.0F - player.getPitch(), 1.5F));
+            setBotKey(client.options.forwardKey, true);
+            setBotKey(client.options.sprintKey, false);
             return;
         }
 
-        // Continuous serpentine sweep: run along a row, shift one block,
-        // reverse direction, and keep checking only the block in front.
-        double edgeX = farmerSweepDirection > 0 ? FARM_MAX_X + 0.5 : FARM_MIN_X + 0.5;
-        double targetZ = farmerSweepRowZ + 0.5;
-        double dx = edgeX - player.getX();
-        double dz = targetZ - player.getZ();
-
-        if (Math.abs(dx) < 0.8 && Math.abs(dz) < 0.75) {
-            int nextRow = farmerSweepRowZ + farmerSweepRowStep;
-            if (nextRow > FARM_MAX_Z || nextRow < FARM_MIN_Z) {
-                farmerSweepRowStep *= -1;
-                nextRow = farmerSweepRowZ + farmerSweepRowStep;
-            }
-            farmerSweepRowZ = nextRow;
-            farmerSweepDirection *= -1;
-            edgeX = farmerSweepDirection > 0 ? FARM_MAX_X + 0.5 : FARM_MIN_X + 0.5;
-            targetZ = farmerSweepRowZ + 0.5;
-            dx = edgeX - player.getX();
-            dz = targetZ - player.getZ();
+        // Start the first lane from the actual warp landing position. Y is
+        // intentionally ignored; only the supplied farm rectangle matters.
+        if (!farmerSweepInitialized) {
+            farmerSweepRowZ = Math.max(FARM_MIN_Z, Math.min(FARM_MAX_Z, (int)Math.floor(pz)));
+            farmerSweepRowStep = farmerSweepRowZ >= FARM_MAX_Z ? -1 : 1;
+            farmerSweepDirection = px < (FARM_MIN_X + FARM_MAX_X + 1.0) * 0.5 ? 1 : -1;
+            farmerSweepInitialized = true;
         }
 
-        edgeX = Math.max(FARM_MIN_X + 0.5, Math.min(FARM_MAX_X + 0.5, edgeX));
-        targetZ = Math.max(FARM_MIN_Z + 0.5, Math.min(FARM_MAX_Z + 0.5, targetZ));
-        dx = edgeX - player.getX();
-        dz = targetZ - player.getZ();
+        // Serpentine lane planner: finish the current X lane, shift exactly
+        // one Z row, reverse direction, and repeat until every row is covered.
+        double laneEndX = farmerSweepDirection > 0 ? maxX : minX;
+        double laneZ = Math.max(minZ, Math.min(maxZ, farmerSweepRowZ + 0.5));
+        double laneDx = laneEndX - px;
+        double laneDz = laneZ - pz;
+        if (Math.abs(laneDx) < 1.05 && Math.abs(laneDz) < 0.85) {
+            int nextRow = farmerSweepRowZ + farmerSweepRowStep;
+            if (nextRow > FARM_MAX_Z || nextRow < FARM_MIN_Z) {
+                farmerSweepRowStep = -farmerSweepRowStep;
+                nextRow = farmerSweepRowZ + farmerSweepRowStep;
+            }
+            farmerSweepRowZ = Math.max(FARM_MIN_Z, Math.min(FARM_MAX_Z, nextRow));
+            farmerSweepDirection = -farmerSweepDirection;
+            laneEndX = farmerSweepDirection > 0 ? maxX : minX;
+            laneZ = Math.max(minZ, Math.min(maxZ, farmerSweepRowZ + 0.5));
+            laneDx = laneEndX - px;
+            laneDz = laneZ - pz;
+        }
 
-        float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+        float wantedYaw = (float)Math.toDegrees(Math.atan2(-laneDx, laneDz));
         float yawError = wrapDegrees(wantedYaw - player.getYaw());
-        player.setYaw(player.getYaw() + clampTurn(yawError * 0.28F, 6.0F));
-        // A shallow downward angle lets the player keep running while the
-        // crosshair passes over the crop tops ahead.
-        player.setPitch(player.getPitch() + clampTurn(24.0F - player.getPitch(), 1.8F));
+        player.setYaw(player.getYaw() + clampTurn(yawError * 0.30F, 5.0F));
+        player.setPitch(player.getPitch() + clampTurn(23.0F - player.getPitch(), 1.4F));
 
-        boolean insideFarmXZ = player.getX() >= FARM_MIN_X && player.getX() <= FARM_MAX_X + 1.0
-            && player.getZ() >= FARM_MIN_Z && player.getZ() <= FARM_MAX_Z + 1.0;
-        double remaining = Math.hypot(dx, dz);
-        setBotKey(client.options.forwardKey, insideFarmXZ && remaining > 0.22);
-        setBotKey(client.options.sprintKey, insideFarmXZ && remaining > 0.65);
+        double remaining = Math.hypot(laneDx, laneDz);
+        // Predict a short movement step before pressing W. This prevents
+        // sprint momentum from carrying the player over the rectangle edge.
+        double yawRad = Math.toRadians(player.getYaw());
+        double nextX = px - Math.sin(yawRad) * 0.48;
+        double nextZ = pz + Math.cos(yawRad) * 0.48;
+        boolean nextStepInside = nextX >= minX - 0.05 && nextX <= maxX + 0.05
+            && nextZ >= minZ - 0.05 && nextZ <= maxZ + 0.05;
+        boolean move = remaining > 0.28 && nextStepInside;
+        setBotKey(client.options.forwardKey, move);
+        setBotKey(client.options.sprintKey, move && remaining > 3.0);
 
-        // Only mature CropBlock plants are breakable here. CropBlock covers
-        // wheat, carrots, potatoes and beetroot; immature plants and all other
-        // blocks are ignored while the player continues along the row.
-        Vec3d eye = player.getEyePos();
-        Vec3d lookEnd = eye.add(player.getRotationVec(1.0F).multiply(4.5));
-        var ray = client.world.raycast(new net.minecraft.world.RaycastContext(
-            eye, lookEnd, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
-            net.minecraft.world.RaycastContext.FluidHandling.NONE, player));
-
+        // Sweep a small forward viewing fan while moving. This catches mature
+        // wheat, carrots, potatoes and beetroot slightly to either side of the
+        // center line without selecting blocks outside the farm.
         BlockPos cropHit = null;
         Direction cropSide = Direction.UP;
-        if (ray.getType() == HitResult.Type.BLOCK) {
+        double nearestHitDistance = Double.MAX_VALUE;
+        Vec3d eye = player.getEyePos();
+        for (float yawOffset : new float[]{-22.0F, 0.0F, 22.0F}) {
+            Vec3d look = player.getRotationVec(1.0F).rotateY((float)Math.toRadians(yawOffset));
+            Vec3d end = eye.add(look.multiply(4.5));
+            var ray = client.world.raycast(new net.minecraft.world.RaycastContext(
+                eye, end, net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+                net.minecraft.world.RaycastContext.FluidHandling.NONE, player));
+            if (ray.getType() != HitResult.Type.BLOCK) continue;
             BlockHitResult blockHit = (BlockHitResult) ray;
             BlockPos pos = blockHit.getBlockPos();
+            if (pos.getX() < FARM_MIN_X || pos.getX() > FARM_MAX_X
+                    || pos.getY() < FARM_MIN_Y || pos.getY() > FARM_MAX_Y
+                    || pos.getZ() < FARM_MIN_Z || pos.getZ() > FARM_MAX_Z) continue;
             var state = client.world.getBlockState(pos);
-            if (pos.getX() >= FARM_MIN_X && pos.getX() <= FARM_MAX_X
-                    && pos.getY() >= FARM_MIN_Y && pos.getY() <= FARM_MAX_Y
-                    && pos.getZ() >= FARM_MIN_Z && pos.getZ() <= FARM_MAX_Z
-                    && isFarmCrop(state) && isMatureFarmCrop(state)) {
+            if (!isFarmCrop(state) || !isMatureFarmCrop(state)) continue;
+            double hitDistance = eye.squaredDistanceTo(blockHit.getPos());
+            if (hitDistance < nearestHitDistance) {
+                nearestHitDistance = hitDistance;
                 cropHit = pos.toImmutable();
                 cropSide = blockHit.getSide();
             }
