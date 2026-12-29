@@ -615,7 +615,7 @@ public class XukashBotClient implements ClientModInitializer {
         boolean shouldAttack = criticalMode ? (descending && attackReady) : attackReady;
 
         // Ensure the sword is actually in hand before sending the attack interaction.
-        if (pvpSwordSlot >= 0 && player.getInventory().getSelectedSlot() != pvpSwordSlot) {
+        if (pvpSwordSlot >= 0 && player.getInventory().selectedSlot != pvpSwordSlot) {
             player.getInventory().setSelectedSlot(pvpSwordSlot);
         }
 
