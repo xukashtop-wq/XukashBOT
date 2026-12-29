@@ -44,9 +44,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static BlockPos minerCenter = null;
     private static String minerStatus = "ОЖИДАНИЕ";
     private static final int MINER_RADIUS = 12;
-    // Mine cuboid shifted one block upward: X 36..60, Y 88..105, Z -42..-20.
-    private static final int MINE_MIN_X = 36, MINE_MAX_X = 60;
-    private static final int MINE_MIN_Y = 87, MINE_MAX_Y = 104;
+    // Exact mine cuboid from the two corners supplied by the user:
+    // (36, 105, -20) and (58, 88, -42), inclusive.
+    private static final int MINE_MIN_X = 36, MINE_MAX_X = 58;
+    private static final int MINE_MIN_Y = 88, MINE_MAX_Y = 105;
     private static final int MINE_MIN_Z = -42, MINE_MAX_Z = -20;
     private static int minerEmptyTicks = 0;
     private static int minerRegenSeconds = -1;
