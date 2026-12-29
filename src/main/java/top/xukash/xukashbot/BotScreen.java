@@ -51,11 +51,11 @@ public class BotScreen extends Screen {
         int top = Math.max(8, (this.height - 224) / 2);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("XUKASH BOT"),
             width / 2, Math.max(2, top - 14), 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Прыжок и удар в падении"),
+        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Ты сам наводишься и двигаешься"),
             width / 2, top + 81, 0xAFC8FF);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Частые удары по перезарядке"),
+        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Бот только наносит удары"),
             width / 2, top + 125, 0xAFC8FF);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Чередование критов и комбо"),
+        context.drawCenteredTextWithShadow(textRenderer, Text.literal("Криты — только при твоём падении"),
             width / 2, top + 169, 0xAFC8FF);
         super.render(context, mouseX, mouseY, delta);
     }
