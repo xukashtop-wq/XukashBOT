@@ -1,53 +1,47 @@
 package top.xukash.xukashbot;
 
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 
 public class BotScreen extends Screen {
-    private static final int PANEL_WIDTH = 316;
-    private static final int PANEL_HEIGHT = 232;
+    private static final int PANEL_WIDTH = 390;
+    private static final int PANEL_HEIGHT = 354;
+    private static final int CARD_HEIGHT = 46;
+    private static final int CARD_GAP = 9;
 
-    public BotScreen() { super(Text.literal("XUKASH BOT")); }
+    public BotScreen() {
+        super(Text.literal("Bot Help"));
+    }
 
     private int panelX() { return (this.width - PANEL_WIDTH) / 2; }
     private int panelY() { return Math.max(8, (this.height - PANEL_HEIGHT) / 2); }
 
-    @Override
-    protected void init() {
-        int x = panelX() + 16;
-        int top = panelY() + 52;
-        int w = PANEL_WIDTH - 32;
-        int h = 30;
+    private boolean[] moduleStates() {
+        return new boolean[] {
+            XukashBotClient.enabled(),
+            XukashBotClient.minerEnabled(),
+            XukashBotClient.farmerEnabled(),
+            XukashBotClient.pvpEnabled()
+        };
+    }
 
-        // 1. Автоматическая ходьба
-        addDrawableChild(ButtonWidget.builder(
-            Text.literal(XukashBotClient.enabled() ? "■  ОСТАНОВИТЬ ХОДЬБУ" : "▶  АВТОМАТИЧЕСКАЯ ХОДЬБА"),
-            button -> { XukashBotClient.toggleEnabled(); if (client != null) client.setScreen(new BotScreen()); }
-        ).dimensions(x, top, w, h).build());
+    private String[] moduleNames() {
+        return new String[] {
+            "АВТОМАТИЧЕСКАЯ ХОДЬБА",
+            "ВСПОМОГАТЕЛЬ В ДОБЫЧЕ РЕСУРСОВ",
+            "ВСПОМОГАТЕЛЬ В ФЕРМЕ",
+            "ВСПОМОГАТЕЛЬ В PvP"
+        };
+    }
 
-        // 2. Помощник в добыче ресурсов
-        addDrawableChild(ButtonWidget.builder(
-            Text.literal(XukashBotClient.minerEnabled() ? "■  ОСТАНОВИТЬ ДОБЫЧУ" : "◆  ВСПОМОГАТЕЛЬ В ДОБЫЧЕ РЕСУРСОВ"),
-            button -> { XukashBotClient.toggleMiner(); if (client != null) client.setScreen(new BotScreen()); }
-        ).dimensions(x, top + 39, w, h).build());
-
-        // 3. Помощник в PvP
-        addDrawableChild(ButtonWidget.builder(
-            Text.literal("⚔  ВСПОМОГАТЕЛЬ В PvP" + (XukashBotClient.pvpEnabled() ? "  • АКТИВЕН" : "")),
-            button -> {
-                if (XukashBotClient.pvpEnabled()) XukashBotClient.togglePvp();
-                else XukashBotClient.startPvpMode(1);
-                if (client != null) client.setScreen(new BotScreen());
-            }
-        ).dimensions(x, top + 78, w, h).build());
-
-        // 4. Помощник в фермерстве
-        addDrawableChild(ButtonWidget.builder(
-            Text.literal(XukashBotClient.farmerEnabled() ? "■  ОСТАНОВИТЬ ФЕРМЕРА" : "✦  ВСПОМОГАТЕЛЬ В ФЕРМЕРЕ"),
-            button -> { XukashBotClient.toggleFarmer(); if (client != null) client.setScreen(new BotScreen()); }
-        ).dimensions(x, top + 117, w, h).build());
+    private String[] moduleDescriptions() {
+        return new String[] {
+            "Автономное перемещение по местности",
+            "Поиск блоков и сбор выпавших ресурсов",
+            "Сбор созревших культур на ферме",
+            "Помощь в нанесении ударов"
+        };
     }
 
     @Override
@@ -57,24 +51,78 @@ public class BotScreen extends Screen {
         int px = panelX();
         int py = panelY();
 
-        // Futuristic graphite panel with electric violet/cyan accents.
-        context.fill(px - 2, py - 2, px + PANEL_WIDTH + 2, py + PANEL_HEIGHT + 2, 0xFF090B14);
-        context.fill(px, py, px + PANEL_WIDTH, py + PANEL_HEIGHT, 0xFF151927);
-        context.fill(px, py, px + PANEL_WIDTH, py + 3, 0xFF9B5CFF);
-        context.fill(px, py + 3, px + 4, py + PANEL_HEIGHT, 0xFF38D9FF);
-        context.fill(px + PANEL_WIDTH - 4, py + 3, px + PANEL_WIDTH, py + PANEL_HEIGHT, 0xFF9B5CFF);
-        context.fill(px + 12, py + 42, px + PANEL_WIDTH - 12, py + 43, 0xFF343B55);
+        // Custom client-style shell: midnight glass, restrained neon and no vanilla widgets.
+        context.fill(px - 8, py - 8, px + PANEL_WIDTH + 8, py + PANEL_HEIGHT + 8, 0x66000000);
+        context.fill(px, py, px + PANEL_WIDTH, py + PANEL_HEIGHT, 0xF20D1220);
+        context.fill(px, py, px + PANEL_WIDTH, py + 2, 0xFF5DE4D2);
+        context.fill(px, py + 2, px + 3, py + PANEL_HEIGHT - 2, 0xFF6D63FF);
+        context.fill(px + PANEL_WIDTH - 3, py + 2, px + PANEL_WIDTH, py + PANEL_HEIGHT - 2, 0xFF252F46);
+        context.fill(px + 18, py + 75, px + PANEL_WIDTH - 18, py + 76, 0xFF29354B);
 
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("XUKASH  /  BOT CONTROL"),
-            width / 2, py + 13, 0xFFF4FAFF);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("AUTOMATION  •  MODULES"),
-            width / 2, py + 29, 0xFF8C9BBF);
+        context.drawText(textRenderer, Text.literal("BOT HELP"), px + 22, py + 18, 0xFFF4FAFF, true);
+        context.drawText(textRenderer, Text.literal("ВСПОМОГАТЕЛЬНЫЙ КЛИЕНТ"), px + 22, py + 38, 0xFF73E8DB, false);
+        context.drawText(textRenderer, Text.literal("CONTROL CENTER  /  1.21.4"), px + 22, py + 57, 0xFF7787A5, false);
 
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("ЧЕТЫРЕ МОДУЛЯ  •  ВЫБЕРИ РЕЖИМ"),
-            width / 2, py + 190, 0xFF9CA8C8);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("XK  //  1.21.4"),
-            width / 2, py + 211, 0xFF596783);
+        boolean[] states = moduleStates();
+        String[] names = moduleNames();
+        String[] descriptions = moduleDescriptions();
+
+        for (int i = 0; i < 4; i++) {
+            int cy = py + 88 + i * (CARD_HEIGHT + CARD_GAP);
+            boolean active = states[i];
+            boolean hovered = mouseX >= px + 17 && mouseX <= px + PANEL_WIDTH - 17
+                && mouseY >= cy && mouseY <= cy + CARD_HEIGHT;
+
+            int cardColor = active ? 0xFF202D3B : (hovered ? 0xFF20283A : 0xFF171F30);
+            int edgeColor = active ? 0xFF5DE4D2 : (hovered ? 0xFF7770FF : 0xFF303A50);
+            context.fill(px + 17, cy, px + PANEL_WIDTH - 17, cy + CARD_HEIGHT, cardColor);
+            context.fill(px + 17, cy, px + PANEL_WIDTH - 17, cy + 1, edgeColor);
+            context.fill(px + 17, cy, px + 19, cy + CARD_HEIGHT, edgeColor);
+
+            String number = "0" + (i + 1);
+            context.drawText(textRenderer, Text.literal(number), px + 29, cy + 8, active ? 0xFF5DE4D2 : 0xFF8794B0, true);
+            context.drawText(textRenderer, Text.literal(names[i]), px + 62, cy + 7, 0xFFF0F4FC, true);
+            context.drawText(textRenderer, Text.literal(descriptions[i]), px + 62, cy + 24, 0xFF9AA8C1, false);
+
+            int dot = active ? 0xFF5DE4D2 : 0xFF58647D;
+            context.fill(px + PANEL_WIDTH - 43, cy + 19, px + PANEL_WIDTH - 35, cy + 27, dot);
+            context.drawText(textRenderer, Text.literal(active ? "ON" : "OFF"),
+                px + PANEL_WIDTH - 31, cy + 19, active ? 0xFF5DE4D2 : 0xFF7E8AA3, true);
+        }
+
+        context.fill(px + 18, py + PANEL_HEIGHT - 39, px + PANEL_WIDTH - 18, py + PANEL_HEIGHT - 38, 0xFF29354B);
+        context.drawText(textRenderer, Text.literal("4 MODULES  •  READY"), px + 22, py + PANEL_HEIGHT - 27, 0xFF8290AA, false);
+        context.drawText(textRenderer, Text.literal("BOT HELP  /  XK"), px + PANEL_WIDTH - 112, py + PANEL_HEIGHT - 27, 0xFF5DE4D2, false);
 
         super.render(context, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            int px = panelX();
+            int py = panelY();
+            int left = px + 17;
+            int right = px + PANEL_WIDTH - 17;
+
+            if (mouseX >= left && mouseX <= right) {
+                for (int i = 0; i < 4; i++) {
+                    int top = py + 88 + i * (CARD_HEIGHT + CARD_GAP);
+                    if (mouseY >= top && mouseY <= top + CARD_HEIGHT) {
+                        switch (i) {
+                            case 0 -> XukashBotClient.toggleEnabled();
+                            case 1 -> XukashBotClient.toggleMiner();
+                            case 2 -> XukashBotClient.toggleFarmer();
+                            case 3 -> {
+                                if (XukashBotClient.pvpEnabled()) XukashBotClient.togglePvp();
+                                else XukashBotClient.startPvpMode(1);
+                            }
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 }

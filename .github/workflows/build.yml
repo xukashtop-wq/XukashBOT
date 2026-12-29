@@ -1,7 +1,7 @@
-name: Build XUKASH BOT
+name: Build Bot Help
 on:
   push:
-    branches: [ main, pvp-pearl-pursuit, pvp-path-smooth-aim, low-health-pearl-recovery ]
+    branches: [ main, bot-help-ui-refresh ]
   workflow_dispatch:
 jobs:
   build:
@@ -19,6 +19,6 @@ jobs:
         run: gradle build
       - uses: actions/upload-artifact@v4
         with:
-          name: XUKASH-BOT-1.21.4
+          name: BOT-HELP-1.21.4
           path: build/libs/*.jar
           if-no-files-found: error
