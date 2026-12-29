@@ -84,10 +84,20 @@ public class BotScreen extends Screen {
             context.drawText(textRenderer, Text.literal(names[i]), px + 62, cy + 7, 0xFFF0F4FC, true);
             context.drawText(textRenderer, Text.literal(descriptions[i]), px + 62, cy + 24, 0xFF9AA8C1, false);
 
-            int dot = active ? 0xFF5DE4D2 : 0xFF58647D;
-            context.fill(px + PANEL_WIDTH - 43, cy + 19, px + PANEL_WIDTH - 35, cy + 27, dot);
-            context.drawText(textRenderer, Text.literal(active ? "ON" : "OFF"),
-                px + PANEL_WIDTH - 31, cy + 19, active ? 0xFF5DE4D2 : 0xFF7E8AA3, true);
+            // High-contrast status pill: green when enabled, red when disabled.
+            int statusLeft = px + PANEL_WIDTH - 65;
+            int statusRight = px + PANEL_WIDTH - 23;
+            int statusTop = cy + 13;
+            int statusBottom = cy + 33;
+            int statusBg = active ? 0x5530D98A : 0x55FF405B;
+            int statusEdge = active ? 0xFF36E39A : 0xFFFF536B;
+            int statusText = active ? 0xFF62F0AC : 0xFFFF7184;
+            String status = active ? "ON" : "OFF";
+            context.fill(statusLeft, statusTop, statusRight, statusBottom, statusBg);
+            context.fill(statusLeft, statusTop, statusRight, statusTop + 1, statusEdge);
+            int statusTextX = statusLeft + (statusRight - statusLeft - textRenderer.getWidth(status)) / 2;
+            int statusTextY = cy + 19;
+            context.drawText(textRenderer, Text.literal(status), statusTextX, statusTextY, statusText, true);
         }
 
         context.fill(px + 18, py + PANEL_HEIGHT - 39, px + PANEL_WIDTH - 18, py + PANEL_HEIGHT - 38, 0xFF29354B);
