@@ -4,7 +4,7 @@ plugins {
 }
 version = '1.0.0'
 group = 'top.xukash.xukashbot'
-base { archivesName = 'XukashBOT' }
+base { archivesName = 'BotHelp' }
 repositories { maven { url = 'https://maven.fabricmc.net/' } }
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.4'
