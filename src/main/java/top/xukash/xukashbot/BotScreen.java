@@ -44,10 +44,15 @@ public class BotScreen extends Screen {
         };
     }
 
+    private void drawCrispText(DrawContext context, String value, int x, int y, int color) {
+        context.drawText(textRenderer, Text.literal(value), x, y, color, false);
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // Draw a crisp, opaque backdrop instead of Minecraft's blurred screen background.
-        context.fill(0, 0, this.width, this.height, 0xE6000712);
+        // Draw vanilla children first; custom opaque panel is painted last.
+        super.render(context, mouseX, mouseY, delta);
+        context.fill(0, 0, this.width, this.height, 0xFF050912);
 
         int px = panelX();
         int py = panelY();
@@ -61,9 +66,9 @@ public class BotScreen extends Screen {
         context.fill(px + PANEL_WIDTH - 4, py + 4, px + PANEL_WIDTH, py + PANEL_HEIGHT - 2, 0xFF34435D);
         context.fill(px + 24, py + 86, px + PANEL_WIDTH - 24, py + 88, 0xFF34445F);
 
-        context.drawText(textRenderer, Text.literal("BOT HELP"), px + 28, py + 20, 0xFFFFFFFF, true);
-        context.drawText(textRenderer, Text.literal("ВСПОМОГАТЕЛЬНЫЙ КЛИЕНТ"), px + 28, py + 43, 0xFF70F5E3, true);
-        context.drawText(textRenderer, Text.literal("CONTROL CENTER  /  1.21.4"), px + 28, py + 66, 0xFFB3C0D6, true);
+        drawCrispText(context, "BOT HELP", px + 28, py + 20, 0xFFFFFFFF);
+        drawCrispText(context, "ВСПОМОГАТЕЛЬНЫЙ КЛИЕНТ", px + 28, py + 43, 0xFF72FFE9);
+        drawCrispText(context, "CONTROL CENTER  /  1.21.4", px + 28, py + 66, 0xFFE0E8F5);
 
         boolean[] states = moduleStates();
         String[] names = moduleNames();
@@ -82,9 +87,9 @@ public class BotScreen extends Screen {
             context.fill(px + 22, cy, px + 25, cy + CARD_HEIGHT, edgeColor);
 
             String number = "0" + (i + 1);
-            context.drawText(textRenderer, Text.literal(number), px + 36, cy + 11, active ? 0xFF72F4E0 : 0xFFB8C6DC, true);
-            context.drawText(textRenderer, Text.literal(names[i]), px + 78, cy + 9, 0xFFFFFFFF, true);
-            context.drawText(textRenderer, Text.literal(descriptions[i]), px + 78, cy + 29, 0xFFC2CEE0, true);
+            drawCrispText(context, number, px + 36, cy + 11, active ? 0xFF72F4E0 : 0xFFE0E8F5);
+            drawCrispText(context, names[i], px + 78, cy + 9, 0xFFFFFFFF);
+            drawCrispText(context, descriptions[i], px + 78, cy + 29, 0xFFE0E8F5);
 
             // High-contrast status pill: green when enabled, red when disabled.
             int statusLeft = px + PANEL_WIDTH - 78;
@@ -99,14 +104,13 @@ public class BotScreen extends Screen {
             context.fill(statusLeft, statusTop, statusRight, statusTop + 1, statusEdge);
             int statusTextX = statusLeft + (statusRight - statusLeft - textRenderer.getWidth(status)) / 2;
             int statusTextY = cy + 24;
-            context.drawText(textRenderer, Text.literal(status), statusTextX, statusTextY, statusText, true);
+            drawCrispText(context, status, statusTextX, statusTextY, statusText);
         }
 
         context.fill(px + 24, py + PANEL_HEIGHT - 47, px + PANEL_WIDTH - 24, py + PANEL_HEIGHT - 45, 0xFF34445F);
-        context.drawText(textRenderer, Text.literal("4 MODULES  •  READY"), px + 28, py + PANEL_HEIGHT - 32, 0xFFB3C0D6, true);
-        context.drawText(textRenderer, Text.literal("BOT HELP  /  XK"), px + PANEL_WIDTH - 140, py + PANEL_HEIGHT - 32, 0xFF70F5E3, true);
+        drawCrispText(context, "4 MODULES  •  READY", px + 28, py + PANEL_HEIGHT - 32, 0xFFE0E8F5);
+        drawCrispText(context, "BOT HELP  /  XK", px + PANEL_WIDTH - 140, py + PANEL_HEIGHT - 32, 0xFF72FFE9);
 
-        super.render(context, mouseX, mouseY, delta);
     }
 
     @Override
