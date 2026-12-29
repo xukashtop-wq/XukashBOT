@@ -66,6 +66,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static float pvpPitchVelocity = 0.0F;
     private static int pvpRetreatTicks = 0;
     private static int pvpComboStep = 0;
+    private static int pvpStrafeTicks = 0;
+    private static boolean pvpStrafeLeft = true;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
