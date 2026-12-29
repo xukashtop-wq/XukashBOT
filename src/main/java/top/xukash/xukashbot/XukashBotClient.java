@@ -89,6 +89,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static int pvpObservedPearlId = -1;
     private static boolean pvpKnockbackEatPending = false;
     private static int pvpKnockbackCooldown = 0;
+    private static final List<BlockPos> pvpPath = new ArrayList<>();
+    private static int pvpPathIndex = 0;
+    private static int pvpPathScanTicks = 0;
+    private static int pvpPathTargetId = -1;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
@@ -529,8 +533,48 @@ public class XukashBotClient implements ClientModInitializer {
         boolean shouldDisengage = health <= 7.0F || (health <= 9.0F && target.getHealth() >= health + 3.0F);
         if (!pvpRetreatLocked && shouldDisengage) pvpRetreatLocked = true;
         boolean retreat = pvpRetreatLocked;
-        float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
-        float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
+        boolean targetVisible = hasPvpLineOfSight(client, target);
+        float wantedYaw;
+        float wantedPitch;
+        boolean hasRouteToTarget = true;
+        if (targetVisible) {
+            pvpPath.clear();
+            pvpPathIndex = 0;
+            pvpPathScanTicks = 0;
+            pvpPathTargetId = target.getId();
+            wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
+            wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
+        } else {
+            if (pvpPathTargetId != target.getId()) {
+                pvpPath.clear();
+                pvpPathIndex = 0;
+                pvpPathScanTicks = 0;
+                pvpPathTargetId = target.getId();
+            }
+            if (pvpPathScanTicks-- <= 0 || pvpPath.isEmpty() || pvpPathIndex >= pvpPath.size()) {
+                pvpPath.clear();
+                pvpPath.addAll(findPvpPath(client, target));
+                pvpPathIndex = 0;
+                pvpPathScanTicks = 8;
+            }
+            while (pvpPathIndex < pvpPath.size()) {
+                BlockPos node = pvpPath.get(pvpPathIndex);
+                if (Math.hypot(node.getX() + 0.5D - player.getX(), node.getZ() + 0.5D - player.getZ()) < 0.72D
+                        && Math.abs(node.getY() - player.getBlockY()) <= 1) pvpPathIndex++;
+                else break;
+            }
+            if (pvpPathIndex < pvpPath.size()) {
+                BlockPos node = pvpPath.get(pvpPathIndex);
+                double routeDx = node.getX() + 0.5D - player.getX();
+                double routeDz = node.getZ() + 0.5D - player.getZ();
+                wantedYaw = (float)Math.toDegrees(Math.atan2(-routeDx, routeDz));
+                wantedPitch = 0.0F;
+            } else {
+                wantedYaw = player.getYaw();
+                wantedPitch = 0.0F;
+                hasRouteToTarget = false;
+            }
+        }
 
         // Recover from a real knockback: use a pearl toward the opponent when available,
         // then eat a golden apple and resume the normal pursuit/combat loop.
@@ -561,12 +605,16 @@ public class XukashBotClient implements ClientModInitializer {
         // smoothing accumulated pitch lag and made the camera drift toward the sky.
         float yawError = wrapDegrees(wantedYaw - player.getYaw());
         float pitchError = wantedPitch - player.getPitch();
-        float yawStep = clampTurn(yawError * 0.62F, 14.0F);
-        float pitchStep = clampTurn(pitchError * 0.58F, 9.0F);
-        player.setYaw(player.getYaw() + yawStep);
-        player.setPitch(Math.max(-55.0F, Math.min(55.0F, player.getPitch() + pitchStep)));
-        pvpYawVelocity = yawStep;
-        pvpPitchVelocity = pitchStep;
+        // Acceleration-limited view control: small per-tick changes avoid camera snaps
+        // and damp oscillation when a target jumps or briefly disappears behind cover.
+        float desiredYawVelocity = clampTurn(yawError * 0.18F, 4.2F);
+        float desiredPitchVelocity = clampTurn(pitchError * 0.16F, 1.7F);
+        pvpYawVelocity += clampTurn(desiredYawVelocity - pvpYawVelocity, 0.28F);
+        pvpPitchVelocity += clampTurn(desiredPitchVelocity - pvpPitchVelocity, 0.16F);
+        if (Math.abs(yawError) < 0.18F && Math.abs(pvpYawVelocity) < 0.12F) pvpYawVelocity = 0.0F;
+        if (Math.abs(pitchError) < 0.18F && Math.abs(pvpPitchVelocity) < 0.10F) pvpPitchVelocity = 0.0F;
+        player.setYaw(player.getYaw() + pvpYawVelocity);
+        player.setPitch(Math.max(-35.0F, Math.min(35.0F, player.getPitch() + pvpPitchVelocity)));
 
         // A low-health escape is a continuous action: pearl first, then eat while sprinting away.
         if (retreat) {
@@ -664,9 +712,9 @@ public class XukashBotClient implements ClientModInitializer {
         boolean criticalMode = pvpMode == 0 || pvpMode == 2;
         double preferredRange = criticalMode ? 2.35D : 2.70D;
         double retreatRange = criticalMode ? 1.85D : 2.15D;
-        boolean closing = horizontal > preferredRange;
+        boolean closing = !targetVisible ? hasRouteToTarget : horizontal > preferredRange;
         boolean tooClose = horizontal < retreatRange;
-        boolean combatRange = !closing && !tooClose;
+        boolean combatRange = targetVisible && !closing && !tooClose;
         boolean orbit = pvpMode == 1 && combatRange;
         if (pvpStrafeTicks > 0) pvpStrafeTicks--;
         else { pvpStrafeLeft = !pvpStrafeLeft; pvpStrafeTicks = 12 + RANDOM.nextInt(13); }
@@ -693,7 +741,7 @@ public class XukashBotClient implements ClientModInitializer {
         setBotKey(client.options.sprintKey, sprintingMovement && !(criticalMode && (!player.isOnGround() || jumpForCrit)));
 
         double hitRange = criticalMode ? 2.85D : 3.05D;
-        boolean inReach = horizontal <= hitRange && Math.abs(dy) <= 2.35D;
+        boolean inReach = targetVisible && horizontal <= hitRange && Math.abs(dy) <= 2.35D;
         // Do not gate the attack on a narrow camera-angle window: attackEntity()
         // targets the entity directly, while the server performs its own reach check.
         // The old aimReady gate could suppress every swing while the target jumped.
@@ -712,6 +760,78 @@ public class XukashBotClient implements ClientModInitializer {
             pvpComboStep++;
             if (criticalMode) pvpJumpDelay = 4 + RANDOM.nextInt(3);
         }
+    }
+
+    private static boolean hasPvpLineOfSight(MinecraftClient client, net.minecraft.entity.player.PlayerEntity target) {
+        Vec3d from = client.player.getEyePos();
+        Vec3d to = target.getEyePos();
+        var hit = client.world.raycast(new net.minecraft.world.RaycastContext(
+                from, to, net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
+                net.minecraft.world.RaycastContext.FluidHandling.NONE, client.player));
+        return hit.getType() == HitResult.Type.MISS || hit.getPos().squaredDistanceTo(to) < 0.20D;
+    }
+
+    /** Finds a walkable grid route to a cell from which the opponent becomes visible. */
+    private static List<BlockPos> findPvpPath(MinecraftClient client, net.minecraft.entity.player.PlayerEntity target) {
+        BlockPos start = client.player.getBlockPos().toImmutable();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Map<BlockPos, BlockPos> parent = new HashMap<>();
+        queue.add(start);
+        parent.put(start, start);
+        BlockPos goal = null;
+        while (!queue.isEmpty() && parent.size() < 1800) {
+            BlockPos current = queue.removeFirst();
+            double tx = target.getX() - (current.getX() + 0.5D);
+            double tz = target.getZ() - (current.getZ() + 0.5D);
+            double targetDistance = Math.hypot(tx, tz);
+            if (targetDistance <= 3.4D && Math.abs(target.getY() - current.getY()) <= 3
+                    && hasPvpLineOfSightFrom(client, current, target)) {
+                goal = current;
+                break;
+            }
+            for (int[] dir : WALK_DIRECTIONS) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    BlockPos next = current.add(dir[0], dy, dir[1]).toImmutable();
+                    if (parent.containsKey(next)) continue;
+                    if (Math.abs(next.getX() - start.getX()) > 24
+                            || Math.abs(next.getZ() - start.getZ()) > 24
+                            || Math.abs(next.getY() - start.getY()) > 5) continue;
+                    if (!canWalkBetween(client, current, next, dir[0], dir[1])) continue;
+                    parent.put(next, current);
+                    queue.addLast(next);
+                }
+            }
+            if (isClimbableAt(client, current) || isClimbableAt(client, current.up())) {
+                for (int dy : new int[]{1, -1}) {
+                    BlockPos next = current.up(dy).toImmutable();
+                    if (!parent.containsKey(next) && Math.abs(next.getY() - start.getY()) <= 5
+                            && isClearBodySpace(client, next)) {
+                        parent.put(next, current);
+                        queue.addLast(next);
+                    }
+                }
+            }
+        }
+        if (goal == null || goal.equals(start)) return Collections.emptyList();
+        List<BlockPos> path = new ArrayList<>();
+        BlockPos cursor = goal;
+        while (!cursor.equals(start) && path.size() < 120) {
+            path.add(cursor);
+            cursor = parent.get(cursor);
+            if (cursor == null) return Collections.emptyList();
+        }
+        Collections.reverse(path);
+        return smoothWanderPath(client, path);
+    }
+
+    private static boolean hasPvpLineOfSightFrom(MinecraftClient client, BlockPos feet,
+            net.minecraft.entity.player.PlayerEntity target) {
+        Vec3d from = new Vec3d(feet.getX() + 0.5D, feet.getY() + 1.62D, feet.getZ() + 0.5D);
+        Vec3d to = target.getEyePos();
+        var hit = client.world.raycast(new net.minecraft.world.RaycastContext(
+                from, to, net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
+                net.minecraft.world.RaycastContext.FluidHandling.NONE, client.player));
+        return hit.getType() == HitResult.Type.MISS || hit.getPos().squaredDistanceTo(to) < 0.20D;
     }
 
     private static int findSwordSlot(net.minecraft.entity.player.PlayerEntity player) {
@@ -1441,6 +1561,10 @@ public class XukashBotClient implements ClientModInitializer {
         pvpPreSplashPending = true;
         pvpPreSplashTicks = 0;
         pvpRetreatLocked = false;
+        pvpPath.clear();
+        pvpPathIndex = 0;
+        pvpPathScanTicks = 0;
+        pvpPathTargetId = -1;
         pvpSwordSlot = -1;
         pvpPearlTicks = 0;
         pvpPearlCooldown = 0;
