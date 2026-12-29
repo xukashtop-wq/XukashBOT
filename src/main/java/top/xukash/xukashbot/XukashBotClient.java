@@ -395,8 +395,22 @@ public class XukashBotClient implements ClientModInitializer {
             return;
         }
         if (farmerPhase == 2) {
-            if (farmerTarget == null || farmerTarget.toCenterPos().squaredDistanceTo(base) > radiusSq
-                    || !isRipeWheatOrCarrot(client.world.getBlockState(farmerTarget))) {
+            if (farmerTarget == null || farmerTarget.toCenterPos().squaredDistanceTo(base) > radiusSq) {
+                farmerTarget = null; farmerPhase = 1; return;
+            }
+            var currentCropState = client.world.getBlockState(farmerTarget);
+            if (currentCropState.isAir() || !isWheatOrCarrot(currentCropState)) {
+                if (farmerBreakingTarget != null && farmerBreakingTarget.equals(farmerTarget)) {
+                    stopFarmerBreaking(client);
+                    farmerPhase = 3;
+                    farmerPhaseTicks = 30;
+                } else {
+                    farmerTarget = null;
+                    farmerPhase = 1;
+                }
+                return;
+            }
+            if (!isRipeWheatOrCarrot(currentCropState)) {
                 farmerTarget = null; farmerPhase = 1; return;
             }
             if (player.getPos().squaredDistanceTo(farmerTarget.toCenterPos()) > 1.75 * 1.75) {
