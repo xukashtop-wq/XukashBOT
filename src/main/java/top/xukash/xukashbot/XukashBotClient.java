@@ -41,6 +41,16 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean minerEnabled = false;
     private static boolean farmerEnabled = false;
     private static int farmerWarpTicks = 0;
+    // CONFIG: set the center of the base and the permitted farming radius.
+    private static final double FARM_BASE_X = 0.0; // TODO: base X
+    private static final double FARM_BASE_Y = 64.0; // TODO: base Y
+    private static final double FARM_BASE_Z = 0.0; // TODO: base Z
+    private static final double FARM_RADIUS = 15.0; // TODO: radius in blocks
+    private static final int FARM_IDLE_WAIT_SECONDS = 30; // TODO: idle wait
+    private static int farmerPhase = 0;
+    private static int farmerPhaseTicks = 0;
+    private static net.minecraft.item.Item farmerReplantItem = null;
+
     private static int farmerScanTicks = 0;
     private static BlockPos farmerTarget = null;
     private static BlockPos farmerBreakingTarget = null;
