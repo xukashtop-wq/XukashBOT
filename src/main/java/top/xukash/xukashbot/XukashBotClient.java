@@ -87,6 +87,8 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean pvpEatStarted = false;
     private static int pvpEatingSlot = -1;
     private static int pvpObservedPearlId = -1;
+    private static boolean pvpKnockbackEatPending = false;
+    private static int pvpKnockbackCooldown = 0;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
@@ -348,12 +350,27 @@ public class XukashBotClient implements ClientModInitializer {
         if (pvpJumpDelay > 0) pvpJumpDelay--;
         if (pvpPearlCooldown > 0) pvpPearlCooldown--;
         if (pvpChasePearlCooldown > 0) pvpChasePearlCooldown--;
+        if (pvpKnockbackCooldown > 0) pvpKnockbackCooldown--;
         if (pvpChasePearlTicks > 0) {
             pvpChasePearlTicks--;
             setBotKey(client.options.useKey, pvpChasePearlTicks > 0);
-            if (pvpChasePearlTicks == 0 && pvpSwordSlot >= 0) {
+            if (pvpChasePearlTicks == 0) {
                 setBotKey(client.options.useKey, false);
-                player.getInventory().setSelectedSlot(pvpSwordSlot);
+                if (pvpKnockbackEatPending) {
+                    int appleSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+                    if (appleSlot < 0) appleSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+                    if (appleSlot >= 0) {
+                        player.getInventory().setSelectedSlot(appleSlot);
+                        pvpEating = true;
+                        pvpEatStarted = false;
+                        pvpEatingSlot = appleSlot;
+                    } else if (pvpSwordSlot >= 0) {
+                        player.getInventory().setSelectedSlot(pvpSwordSlot);
+                    }
+                    pvpKnockbackEatPending = false;
+                } else if (pvpSwordSlot >= 0) {
+                    player.getInventory().setSelectedSlot(pvpSwordSlot);
+                }
             }
         }
         if (pvpRetreatLocked && player.getHealth() >= 12.0F) pvpRetreatLocked = false;
@@ -514,6 +531,31 @@ public class XukashBotClient implements ClientModInitializer {
         boolean retreat = pvpRetreatLocked;
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
+
+        // Recover from a real knockback: use a pearl toward the opponent when available,
+        // then eat a golden apple and resume the normal pursuit/combat loop.
+        double knockbackSpeed = Math.hypot(player.getVelocity().x, player.getVelocity().z);
+        if (player.hurtTime > 0 && knockbackSpeed > 0.28D && pvpKnockbackCooldown == 0
+                && pvpChasePearlTicks == 0 && pvpPearlTicks == 0) {
+            int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+            int appleSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+            if (appleSlot < 0) appleSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+            if (pearlSlot >= 0) {
+                player.setYaw(wantedYaw);
+                player.setPitch(Math.max(-45.0F, Math.min(45.0F, wantedPitch)));
+                player.getInventory().setSelectedSlot(pearlSlot);
+                setBotKey(client.options.useKey, true);
+                pvpChasePearlTicks = 4;
+                pvpChasePearlCooldown = 100;
+                pvpKnockbackEatPending = appleSlot >= 0;
+            } else if (appleSlot >= 0) {
+                player.getInventory().setSelectedSlot(appleSlot);
+                pvpEating = true;
+                pvpEatStarted = false;
+                pvpEatingSlot = appleSlot;
+            }
+            pvpKnockbackCooldown = 80;
+        }
 
         // PvP aim must follow vertical movement quickly. The previous low-acceleration
         // smoothing accumulated pitch lag and made the camera drift toward the sky.
