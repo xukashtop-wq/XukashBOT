@@ -116,6 +116,36 @@ public class XukashBotClient implements ClientModInitializer {
             release();
             return;
         }
+        // Collect dropped blocks before choosing another mining target.
+        net.minecraft.entity.ItemEntity nearestDrop = null;
+        double nearestDropDistance = 2.8;
+        Box pickupArea = player.getBoundingBox().expand(3.0, 1.8, 3.0);
+        for (net.minecraft.entity.ItemEntity drop : client.world.getEntitiesByClass(
+                net.minecraft.entity.ItemEntity.class, pickupArea,
+                item -> !item.getStack().isEmpty() && item.isAlive())) {
+            double d = player.squaredDistanceTo(drop);
+            if (d < nearestDropDistance * nearestDropDistance) {
+                nearestDropDistance = Math.sqrt(d);
+                nearestDrop = drop;
+            }
+        }
+        if (nearestDrop != null) {
+            stopMinerBreaking(client);
+            minerTarget = null;
+            double dxDrop = nearestDrop.getX() - player.getX();
+            double dzDrop = nearestDrop.getZ() - player.getZ();
+            float dropYaw = (float)Math.toDegrees(Math.atan2(-dxDrop, dzDrop));
+            float dropError = wrapDegrees(dropYaw - player.getYaw());
+            player.setYaw(player.getYaw() + clampTurn(dropError, 5.0F));
+            player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
+            boolean closeEnough = nearestDropDistance <= 1.15;
+            setBotKey(client.options.forwardKey, !closeEnough && Math.abs(dropError) < 55.0F);
+            setBotKey(client.options.sprintKey, false);
+            setBotKey(client.options.jumpKey, false);
+            minerStatus = closeEnough ? "ПОДБИРАЮ РЕСУРСЫ" : "ИДУ ЗА РЕСУРСАМИ";
+            return;
+        }
+
         setBotKey(client.options.backKey, false);
         setBotKey(client.options.leftKey, false);
         setBotKey(client.options.rightKey, false);
