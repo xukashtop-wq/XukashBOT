@@ -8,6 +8,7 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.item.PickaxeItem;
@@ -85,6 +86,9 @@ public class XukashBotClient implements ClientModInitializer {
     private static boolean pvpEating = false;
     private static boolean pvpEatStarted = false;
     private static int pvpEatingSlot = -1;
+    private static int pvpObservedPearlId = -1;
+    private static boolean pvpKnockbackEatPending = false;
+    private static int pvpKnockbackCooldown = 0;
 
     private static float minerYawVelocity = 0.0F;
     private static float minerPitchVelocity = 0.0F;
@@ -346,12 +350,27 @@ public class XukashBotClient implements ClientModInitializer {
         if (pvpJumpDelay > 0) pvpJumpDelay--;
         if (pvpPearlCooldown > 0) pvpPearlCooldown--;
         if (pvpChasePearlCooldown > 0) pvpChasePearlCooldown--;
+        if (pvpKnockbackCooldown > 0) pvpKnockbackCooldown--;
         if (pvpChasePearlTicks > 0) {
             pvpChasePearlTicks--;
             setBotKey(client.options.useKey, pvpChasePearlTicks > 0);
-            if (pvpChasePearlTicks == 0 && pvpSwordSlot >= 0) {
+            if (pvpChasePearlTicks == 0) {
                 setBotKey(client.options.useKey, false);
-                player.getInventory().setSelectedSlot(pvpSwordSlot);
+                if (pvpKnockbackEatPending) {
+                    int appleSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+                    if (appleSlot < 0) appleSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+                    if (appleSlot >= 0) {
+                        player.getInventory().setSelectedSlot(appleSlot);
+                        pvpEating = true;
+                        pvpEatStarted = false;
+                        pvpEatingSlot = appleSlot;
+                    } else if (pvpSwordSlot >= 0) {
+                        player.getInventory().setSelectedSlot(pvpSwordSlot);
+                    }
+                    pvpKnockbackEatPending = false;
+                } else if (pvpSwordSlot >= 0) {
+                    player.getInventory().setSelectedSlot(pvpSwordSlot);
+                }
             }
         }
         if (pvpRetreatLocked && player.getHealth() >= 12.0F) pvpRetreatLocked = false;
@@ -409,14 +428,56 @@ public class XukashBotClient implements ClientModInitializer {
 
         // Find the nearest visible opponent within the configured 20-block detection radius.
         net.minecraft.entity.player.PlayerEntity target = null;
-        double nearestSq = 20.0D * 20.0D;
+        double nearestSq = 40.0D * 40.0D;
         for (var candidate : client.world.getPlayers()) {
             if (candidate == player || !candidate.isAlive() || candidate.isSpectator()) continue;
             double d = player.squaredDistanceTo(candidate);
-            if (d <= nearestSq && player.canSee(candidate)) { nearestSq = d; target = candidate; }
+            if (d <= nearestSq) { nearestSq = d; target = candidate; }
+        }
+
+        // Mirror the direction of an opponent's ender pearl. Only process each
+        // projectile once; keep the throw on the same flight vector.
+        EnderPearlEntity incomingPearl = null;
+        double nearestPearlSq = 32.0D * 32.0D;
+        for (EnderPearlEntity pearl : client.world.getEntitiesByClass(
+                EnderPearlEntity.class, player.getBoundingBox().expand(32.0D),
+                e -> e.isAlive() && e.getOwner() instanceof net.minecraft.entity.player.PlayerEntity
+                        && e.getOwner() != player && e.getId() != pvpObservedPearlId)) {
+            double pearlDistance = player.squaredDistanceTo(pearl);
+            if (pearlDistance < nearestPearlSq) {
+                nearestPearlSq = pearlDistance;
+                incomingPearl = pearl;
+            }
+        }
+        if (incomingPearl != null && pvpChasePearlCooldown == 0
+                && pvpChasePearlTicks == 0 && pvpPearlTicks == 0) {
+            int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+            if (pearlSlot >= 0) {
+                Vec3d flight = incomingPearl.getVelocity();
+                double horizontalFlight = Math.hypot(flight.x, flight.z);
+                if (flight.lengthSquared() > 0.0001D && horizontalFlight > 0.001D) {
+                    float pearlYaw = (float)Math.toDegrees(Math.atan2(-flight.x, flight.z));
+                    float pearlPitch = (float)-Math.toDegrees(Math.atan2(flight.y, horizontalFlight));
+                    player.setYaw(pearlYaw);
+                    player.setPitch(Math.max(-60.0F, Math.min(60.0F, pearlPitch)));
+                    player.getInventory().setSelectedSlot(pearlSlot);
+                    pvpObservedPearlId = incomingPearl.getId();
+                    pvpChasePearlTicks = 4;
+                    pvpChasePearlCooldown = 100;
+                    setBotKey(client.options.useKey, true);
+                }
+            } else {
+                pvpObservedPearlId = incomingPearl.getId();
+            }
         }
 
         if (target == null) {
+            if (pvpChasePearlTicks > 0) {
+                setBotKey(client.options.useKey, true);
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                return;
+            }
             setBotKey(client.options.forwardKey, false);
             setBotKey(client.options.backKey, false);
             setBotKey(client.options.leftKey, false);
@@ -470,6 +531,31 @@ public class XukashBotClient implements ClientModInitializer {
         boolean retreat = pvpRetreatLocked;
         float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
         float wantedPitch = (float)-Math.toDegrees(Math.atan2(dy, Math.max(0.001D, horizontal)));
+
+        // Recover from a real knockback: use a pearl toward the opponent when available,
+        // then eat a golden apple and resume the normal pursuit/combat loop.
+        double knockbackSpeed = Math.hypot(player.getVelocity().x, player.getVelocity().z);
+        if (player.hurtTime > 0 && knockbackSpeed > 0.28D && pvpKnockbackCooldown == 0
+                && pvpChasePearlTicks == 0 && pvpPearlTicks == 0) {
+            int pearlSlot = findHotbarItem(player, net.minecraft.item.Items.ENDER_PEARL);
+            int appleSlot = findHotbarItem(player, net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
+            if (appleSlot < 0) appleSlot = findHotbarItem(player, net.minecraft.item.Items.GOLDEN_APPLE);
+            if (pearlSlot >= 0) {
+                player.setYaw(wantedYaw);
+                player.setPitch(Math.max(-45.0F, Math.min(45.0F, wantedPitch)));
+                player.getInventory().setSelectedSlot(pearlSlot);
+                setBotKey(client.options.useKey, true);
+                pvpChasePearlTicks = 4;
+                pvpChasePearlCooldown = 100;
+                pvpKnockbackEatPending = appleSlot >= 0;
+            } else if (appleSlot >= 0) {
+                player.getInventory().setSelectedSlot(appleSlot);
+                pvpEating = true;
+                pvpEatStarted = false;
+                pvpEatingSlot = appleSlot;
+            }
+            pvpKnockbackCooldown = 80;
+        }
 
         // PvP aim must follow vertical movement quickly. The previous low-acceleration
         // smoothing accumulated pitch lag and made the camera drift toward the sky.
