@@ -387,11 +387,16 @@ public class XukashBotClient implements ClientModInitializer {
                 double distance = player.getEyePos().distanceTo(Vec3d.ofCenter(farmerTarget));
                 if (horizontal > 3.0 || distance > 4.0) {
                     stopFarmerBreaking(client);
+                    // Walk toward the next crop; the target is always inside the farm cuboid.
                     steerMinerToward(client, farmerTarget);
                     return;
                 }
-                setBotKey(client.options.forwardKey, false);
-                setBotKey(client.options.sprintKey, false);
+                // Keep moving through the crop rows while harvesting reachable crops.
+                boolean insideFarmXZ = player.getX() >= FARM_MIN_X && player.getX() <= FARM_MAX_X + 1.0
+                    && player.getZ() >= FARM_MIN_Z && player.getZ() <= FARM_MAX_Z + 1.0;
+                setBotKey(client.options.forwardKey, insideFarmXZ && horizontal > 1.35);
+                setBotKey(client.options.sprintKey, insideFarmXZ && horizontal > 2.2);
+
                 setBotKey(client.options.jumpKey, false);
                 float wantedYaw = (float)Math.toDegrees(Math.atan2(-dx, dz));
                 float wantedPitch = (float)-Math.toDegrees(Math.atan2(
@@ -406,9 +411,10 @@ public class XukashBotClient implements ClientModInitializer {
                 if (hit != null && Math.abs(yawError) < 2.0F && Math.abs(pitchError) < 2.0F) {
                     if (!farmerTarget.equals(farmerBreakingTarget)) {
                         stopFarmerBreaking(client);
-                        client.interactionManager.attackBlock(farmerTarget, hit.getSide());
                         farmerBreakingTarget = farmerTarget.toImmutable();
                     }
+                    // Repeated left-click mining input while walking past the crop.
+                    client.interactionManager.attackBlock(farmerTarget, hit.getSide());
                     client.interactionManager.updateBlockBreakingProgress(farmerTarget, hit.getSide());
                     player.swingHand(Hand.MAIN_HAND);
                 } else if (hit == null) {
