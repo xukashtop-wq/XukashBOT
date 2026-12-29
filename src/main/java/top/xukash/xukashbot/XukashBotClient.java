@@ -870,13 +870,29 @@ public class XukashBotClient implements ClientModInitializer {
     public static void release() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
-        client.options.forwardKey.setPressed(false);
-        client.options.backKey.setPressed(false);
-        client.options.leftKey.setPressed(false);
-        client.options.rightKey.setPressed(false);
-        client.options.jumpKey.setPressed(false);
-        client.options.sprintKey.setPressed(false);
-        client.options.attackKey.setPressed(false);
-        client.options.useKey.setPressed(false);
+
+        // Restore the real hardware state instead of forcing every binding to
+        // false. Forcing false after the tick input poll can swallow a held W,
+        // Ctrl, mouse button, etc. until the physical key is released/repressed.
+        restorePhysicalKeyState(client, client.options.forwardKey);
+        restorePhysicalKeyState(client, client.options.backKey);
+        restorePhysicalKeyState(client, client.options.leftKey);
+        restorePhysicalKeyState(client, client.options.rightKey);
+        restorePhysicalKeyState(client, client.options.jumpKey);
+        restorePhysicalKeyState(client, client.options.sprintKey);
+        restorePhysicalKeyState(client, client.options.attackKey);
+        restorePhysicalKeyState(client, client.options.useKey);
+    }
+
+    private static void restorePhysicalKeyState(MinecraftClient client, KeyBinding binding) {
+        InputUtil.Key key = binding.getBoundKey();
+        long window = client.getWindow().getHandle();
+        boolean physicallyDown;
+        if (key.getCategory() == InputUtil.Type.MOUSE) {
+            physicallyDown = GLFW.glfwGetMouseButton(window, key.getCode()) == GLFW.GLFW_PRESS;
+        } else {
+            physicallyDown = GLFW.glfwGetKey(window, key.getCode()) == GLFW.GLFW_PRESS;
+        }
+        binding.setPressed(physicallyDown);
     }
 }
