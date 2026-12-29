@@ -46,10 +46,10 @@ public class XukashBotClient implements ClientModInitializer {
     private static final double FARM_BASE_Y = Double.NaN; // TODO: base Y
     private static final double FARM_BASE_Z = Double.NaN; // TODO: base Z
     private static final double FARM_RADIUS = 15.0; // TODO: radius in blocks
-    private static final int FARM_IDLE_WAIT_SECONDS = 30; // TODO: idle wait
     private static int farmerPhase = 0;
     private static int farmerPhaseTicks = 0;
-    private static net.minecraft.item.Item farmerReplantItem = null;
+    private static Vec3d farmerRoamTarget = null;
+    private static int farmerRoamTicks = 0;
 
     private static int farmerScanTicks = 0;
     private static BlockPos farmerTarget = null;
@@ -368,7 +368,7 @@ public class XukashBotClient implements ClientModInitializer {
         var player = client.player;
         if (player == null || client.world == null || client.interactionManager == null) { release(); return; }
         stopFarmerMovement(client);
-        // Keep the module inert until the user fills in the three base coordinates.
+        // Coordinates define the center of the permitted farming area.
         if (!Double.isFinite(FARM_BASE_X) || !Double.isFinite(FARM_BASE_Y) || !Double.isFinite(FARM_BASE_Z)) {
             stopFarmerBreaking(client);
             return;
@@ -377,53 +377,57 @@ public class XukashBotClient implements ClientModInitializer {
         double radiusSq = FARM_RADIUS * FARM_RADIUS;
         double baseDistanceSq = player.getPos().squaredDistanceTo(base);
 
-        // Hard boundary: outside the sphere, cancel all harvesting and return to base.
+        // Stay inside the configured radius; never walk or teleport back to the base.
         if (baseDistanceSq > radiusSq) {
             stopFarmerBreaking(client);
             farmerTarget = null;
-            farmerReplantItem = null;
-            farmerPhase = 0;
-            moveFarmerToward(client, base, true);
+            farmerRoamTarget = null;
+            farmerPhase = 1;
             return;
         }
 
         if (farmerPhase == 0) {
             stopFarmerBreaking(client);
-            if (baseDistanceSq > 1.15 * 1.15) { moveFarmerToward(client, base, true); return; }
             farmerPhase = 1;
         }
+
         if (farmerPhase == 1) {
-            stopFarmerMovement(client);
+            stopFarmerBreaking(client);
             farmerTarget = findNearestRipeWheatOrCarrot(client);
-            if (farmerTarget != null) farmerPhase = 2;
-            else { farmerPhase = 5; farmerPhaseTicks = FARM_IDLE_WAIT_SECONDS * 20; }
+            if (farmerTarget != null) {
+                farmerRoamTarget = null;
+                farmerPhase = 2;
+            } else {
+                // No ripe crop nearby: roam to another point inside the radius and keep scanning.
+                if (farmerRoamTarget == null
+                        || player.getPos().squaredDistanceTo(farmerRoamTarget) < 1.0
+                        || farmerRoamTicks-- <= 0) {
+                    farmerRoamTarget = chooseFarmerRoamTarget(player.getPos(), base, FARM_RADIUS);
+                    farmerRoamTicks = 100;
+                }
+                moveFarmerToward(client, farmerRoamTarget, false);
+            }
             return;
         }
+
         if (farmerPhase == 2) {
             if (farmerTarget == null || farmerTarget.toCenterPos().squaredDistanceTo(base) > radiusSq) {
-                farmerTarget = null; farmerPhase = 1; return;
-            }
-            var currentCropState = client.world.getBlockState(farmerTarget);
-            if (currentCropState.isAir() || !isWheatOrCarrot(currentCropState)) {
-                if (farmerBreakingTarget != null && farmerBreakingTarget.equals(farmerTarget)) {
-                    stopFarmerBreaking(client);
-                    farmerPhase = 3;
-                    farmerPhaseTicks = 30;
-                } else {
-                    farmerTarget = null;
-                    farmerPhase = 1;
-                }
+                farmerTarget = null;
+                farmerPhase = 1;
                 return;
             }
-            if (!isRipeWheatOrCarrot(currentCropState)) {
-                farmerTarget = null; farmerPhase = 1; return;
+            var cropState = client.world.getBlockState(farmerTarget);
+            if (cropState.isAir() || !isWheatOrCarrot(cropState) || !isRipeWheatOrCarrot(cropState)) {
+                stopFarmerBreaking(client);
+                farmerTarget = null;
+                farmerPhase = 1;
+                return;
             }
             if (player.getPos().squaredDistanceTo(farmerTarget.toCenterPos()) > 1.75 * 1.75) {
-                moveFarmerToward(client, farmerTarget.toCenterPos(), false); return;
+                moveFarmerToward(client, farmerTarget.toCenterPos(), false);
+                return;
             }
             stopFarmerMovement(client);
-            var cropState = client.world.getBlockState(farmerTarget);
-            farmerReplantItem = cropState.isOf(Blocks.CARROTS) ? Items.CARROT : Items.WHEAT_SEEDS;
             player.setPitch(35.0F);
             if (!farmerTarget.equals(farmerBreakingTarget)) {
                 stopFarmerBreaking(client);
@@ -434,37 +438,18 @@ public class XukashBotClient implements ClientModInitializer {
             player.swingHand(Hand.MAIN_HAND);
             var afterBreak = client.world.getBlockState(farmerTarget);
             if (afterBreak.isAir() || !isWheatOrCarrot(afterBreak)) {
-                stopFarmerBreaking(client); farmerPhase = 3; farmerPhaseTicks = 30;
+                // Harvest only: no pickup pause and no replanting. Scan again immediately.
+                stopFarmerBreaking(client);
+                farmerTarget = null;
+                farmerPhase = 1;
             }
-            return;
         }
-        if (farmerPhase == 3) {
-            stopFarmerMovement(client);
-            if (farmerPhaseTicks-- > 0) return;
-            farmerPhase = 4;
-        }
-        if (farmerPhase == 4) {
-            stopFarmerMovement(client);
-            if (farmerTarget != null && client.world.getBlockState(farmerTarget).isAir()) {
-                BlockPos soil = farmerTarget.down();
-                if (client.world.getBlockState(soil).isOf(Blocks.FARMLAND) && farmerReplantItem != null) {
-                    int slot = findHotbarItemSlot(player, farmerReplantItem);
-                    if (slot >= 0) {
-                        player.getInventory().selectedSlot = slot;
-                        BlockHitResult hit = new BlockHitResult(
-                                new Vec3d(soil.getX() + 0.5, soil.getY() + 1.0, soil.getZ() + 0.5),
-                                Direction.UP, soil, false);
-                        client.interactionManager.interactBlock(player, Hand.MAIN_HAND, hit);
-                    }
-                }
-            }
-            farmerTarget = null; farmerReplantItem = null; farmerPhase = 1; return;
-        }
-        if (farmerPhase == 5) {
-            if (baseDistanceSq > 1.15 * 1.15) { moveFarmerToward(client, base, true); return; }
-            stopFarmerMovement(client);
-            if (farmerPhaseTicks-- <= 0) farmerPhase = 1;
-        }
+    }
+
+    private static Vec3d chooseFarmerRoamTarget(Vec3d current, Vec3d base, double radius) {
+        double angle = RANDOM.nextDouble() * Math.PI * 2.0;
+        double distance = Math.sqrt(RANDOM.nextDouble()) * Math.max(1.0, radius - 1.5);
+        return new Vec3d(base.x + Math.cos(angle) * distance, current.y, base.z + Math.sin(angle) * distance);
     }
 
     private static void stopFarmerMovement(MinecraftClient client) {
@@ -487,7 +472,7 @@ public class XukashBotClient implements ClientModInitializer {
         double nx = player.getX() - Math.sin(yaw) * 0.22, nz = player.getZ() + Math.cos(yaw) * 0.22;
         double bx = FARM_BASE_X + 0.5, by = FARM_BASE_Y, bz = FARM_BASE_Z + 0.5;
         double pd = (nx-bx)*(nx-bx) + (player.getY()-by)*(player.getY()-by) + (nz-bz)*(nz-bz);
-        setBotKey(client.options.forwardKey, (returningToBase || pd <= FARM_RADIUS * FARM_RADIUS) && horizontal > 0.25);
+        setBotKey(client.options.forwardKey, (pd <= FARM_RADIUS * FARM_RADIUS) && horizontal > 0.25);
     }
 
     private static BlockPos findNearestRipeWheatOrCarrot(MinecraftClient client) {
@@ -513,10 +498,6 @@ public class XukashBotClient implements ClientModInitializer {
         if (!(state.getBlock() instanceof CropBlock crop) || !isWheatOrCarrot(state)) return false;
         return state.get(CropBlock.AGE) >= crop.getMaxAge();
     }
-    private static int findHotbarItemSlot(net.minecraft.entity.player.PlayerEntity player, net.minecraft.item.Item item) {
-        for (int i=0; i<9; i++) if (player.getInventory().getStack(i).isOf(item)) return i;
-        return -1;
-    }
     private static void stopFarmerBreaking(MinecraftClient client) {
         if (client.interactionManager != null && farmerBreakingTarget != null) client.interactionManager.cancelBlockBreaking();
         farmerBreakingTarget = null;
@@ -526,11 +507,10 @@ public class XukashBotClient implements ClientModInitializer {
         farmerEnabled = !farmerEnabled;
         if (farmerEnabled) {
             enabled=false; minerEnabled=false; pvpEnabled=false; walkPath.clear(); walkPathIndex=0;
-            farmerTarget=null; farmerBreakingTarget=null; farmerReplantItem=null; farmerPhase=0; farmerPhaseTicks=0;
+            farmerTarget=null; farmerBreakingTarget=null; farmerPhase=0; farmerPhaseTicks=0;
             farmerWarpTicks=0; release();
         } else {
-            farmerWarpTicks=0; farmerPhase=0; farmerTarget=null; farmerReplantItem=null;
-            stopFarmerBreaking(MinecraftClient.getInstance()); release();
+            farmerWarpTicks=0; farmerPhase=0; farmerTarget=null; stopFarmerBreaking(MinecraftClient.getInstance()); release();
         }
     }
 
