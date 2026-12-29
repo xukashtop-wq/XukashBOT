@@ -156,8 +156,10 @@ public class XukashBotClient implements ClientModInitializer {
         }
         // Collect dropped blocks before choosing another mining target.
         net.minecraft.entity.ItemEntity nearestDrop = null;
-        double nearestDropDistance = 2.8;
-        Box pickupArea = player.getBoundingBox().expand(3.0, 1.8, 3.0);
+        double nearestDropDistance = 12.0;
+        // Search a broad area around the mine, not only the player's immediate
+        // pickup radius, so the miner deliberately walks over dropped resources.
+        Box pickupArea = player.getBoundingBox().expand(12.0, 6.0, 12.0);
         for (net.minecraft.entity.ItemEntity drop : client.world.getEntitiesByClass(
                 net.minecraft.entity.ItemEntity.class, pickupArea,
                 item -> !item.getStack().isEmpty() && item.isAlive())) {
@@ -176,11 +178,18 @@ public class XukashBotClient implements ClientModInitializer {
             float dropError = wrapDegrees(dropYaw - player.getYaw());
             player.setYaw(player.getYaw() + clampTurn(dropError, 5.0F));
             player.setPitch(player.getPitch() + clampTurn(-player.getPitch(), 0.35F));
-            boolean closeEnough = nearestDropDistance <= 1.15;
-            setBotKey(client.options.forwardKey, !closeEnough && Math.abs(dropError) < 55.0F);
-            setBotKey(client.options.sprintKey, false);
-            setBotKey(client.options.jumpKey, false);
-            minerStatus = closeEnough ? "ПОДБИРАЮ РЕСУРСЫ" : "ИДУ ЗА РЕСУРСАМИ";
+            boolean closeEnough = nearestDropDistance <= 1.05;
+            if (closeEnough) {
+                setBotKey(client.options.forwardKey, false);
+                setBotKey(client.options.sprintKey, false);
+                setBotKey(client.options.jumpKey, false);
+                minerStatus = "ПОДБИРАЮ РЕСУРСЫ";
+            } else {
+                // Use the same obstacle-aware steering as block approach instead
+                // of walking straight into walls or decorations while chasing drops.
+                steerMinerToward(client, BlockPos.ofFloored(nearestDrop.getPos()));
+                minerStatus = "ИДУ ЗА РЕСУРСАМИ";
+            }
             return;
         }
 
@@ -598,9 +607,9 @@ public class XukashBotClient implements ClientModInitializer {
         // Rotate first on sharp corners, then walk forward. Never add random
         // strafing or random yaw offsets while a valid waypoint path exists.
         boolean facingRoute = Math.abs(yawError) < 78.0F;
-        // If the corridor ahead is blocked and the route still points forward,
-        // rebuild immediately so BFS selects a real detour around the obstacle.
-        if (Math.abs(yawError) < 35.0F && isImmediateRouteBlocked(client, player.getYaw())) {
+        // Recheck only the near corridor. The old five-block probe was too
+        // strict for uneven spawn paths and caused repeated route resets.
+        if (Math.abs(yawError) < 28.0F && isImmediateRouteBlocked(client, player.getYaw())) {
             walkPath.clear();
             walkPathIndex = 0;
             setBotKey(client.options.forwardKey, false);
@@ -667,6 +676,15 @@ public class XukashBotClient implements ClientModInitializer {
             }
         }
 
+        // On cramped spawn platforms and narrow paths, a 9-block destination
+        // may not exist even though a safe nearby route does. Fall back to a
+        // shorter reachable waypoint instead of stopping the walker.
+        if (goals.isEmpty()) {
+            for (BlockPos candidate : parent.keySet()) {
+                double d = Math.hypot(candidate.getX() - start.getX(), candidate.getZ() - start.getZ());
+                if (d >= 3.0 && d <= 8.0) goals.add(candidate);
+            }
+        }
         if (goals.isEmpty()) return Collections.emptyList();
 
         // Prefer a long route that continues roughly in the player's current
@@ -681,7 +699,7 @@ public class XukashBotClient implements ClientModInitializer {
             float candidateYaw = (float)Math.toDegrees(Math.atan2(-gx, gz));
             double distance = Math.hypot(gx, gz);
             double score = Math.abs(wrapDegrees(candidateYaw - currentYaw))
-                    + Math.abs(distance - 9.0) * 1.6;
+                    + Math.abs(distance - 7.0) * 1.25;
             if (score < bestGoalScore) {
                 bestGoalScore = score;
                 goal = candidate;
@@ -821,7 +839,7 @@ public class XukashBotClient implements ClientModInitializer {
         double radians = Math.toRadians(yaw);
         double dx = -Math.sin(radians), dz = Math.cos(radians);
         // Probe a full five-block corridor, including the player's shoulder width.
-        for (double step : new double[]{1.0, 2.0, 3.0, 4.0, 5.0}) {
+        for (double step : new double[]{0.9, 1.7, 2.6}) {
             double px = player.getX() + dx * step;
             double pz = player.getZ() + dz * step;
             BlockPos feet = BlockPos.ofFloored(px, player.getY(), pz);
@@ -1069,14 +1087,23 @@ public class XukashBotClient implements ClientModInitializer {
         if (state.isAir()) return false;
         String id = Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(java.util.Locale.ROOT);
 
-        // Whitelist by registry ID, not BlockTags: server resource packs and
-        // custom ore blocks often do not carry vanilla PICKAXE_MINEABLE tags.
+        // Pickaxe blocks and ores inside the configured mine cuboid. The scan
+        // bounds below remain strict, so ordinary stone beyond the mine border
+        // is never selected.
         if (id.contains("ore") || id.equals("ancient_debris")) return true;
+        if (state.isIn(BlockTags.PICKAXE_MINEABLE)) return true;
+
+        // Some server mine blocks are intentionally not tagged as pickaxe
+        // mineable; include common decorative/building variants explicitly.
         return id.equals("stone") || id.equals("deepslate") || id.equals("cobblestone")
             || id.equals("cobbled_deepslate") || id.equals("granite") || id.equals("diorite")
-             || id.equals("tuff") || id.equals("calcite")
+            || id.equals("andesite") || id.equals("polished_andesite")
+            || id.equals("tuff") || id.equals("calcite")
             || id.equals("dripstone_block") || id.equals("blackstone") || id.equals("basalt")
-            || id.equals("netherrack") || id.equals("end_stone") || id.equals("smooth_basalt");
+            || id.equals("netherrack") || id.equals("end_stone") || id.equals("smooth_basalt")
+            || id.equals("stone_bricks") || id.equals("cracked_stone_bricks")
+            || id.equals("mossy_stone_bricks") || id.equals("chiseled_stone_bricks")
+            || id.endsWith("_concrete") || id.endsWith("_concrete_powder");
     }
 
     private static BlockPos findMinerTarget(MinecraftClient client) {
