@@ -8,71 +8,115 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
 public final class HelperBotClient implements ClientModInitializer {
     private static KeyBinding openKey;
-    static boolean nearEnabled = true;
-    static boolean cavesEnabled = false;
+    private static int ticks;
+    private static boolean caveFound;
+    private static boolean scanComplete;
 
-    @Override public void onInitializeClient() {
+    @Override
+    public void onInitializeClient() {
         openKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-            "key.helperbot.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.helperbot"));
+            "key.helperbot.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.helperbot"
+        ));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (openKey.wasPressed()) client.setScreen(new HelperScreen());
+            while (openKey.wasPressed()) client.setScreen(new CaveStatusScreen());
+            if (client.player == null || client.world == null) {
+                scanComplete = false;
+                return;
+            }
+            if (++ticks >= 10) {
+                ticks = 0;
+                caveFound = detectVisibleCave(client);
+                scanComplete = true;
+            }
         });
     }
 
-    static List<PlayerEntity> nearby(MinecraftClient c) {
-        if (c.world == null || c.player == null) return List.of();
-        List<PlayerEntity> found = new ArrayList<>();
-        for (PlayerEntity p : c.world.getPlayers()) {
-            if (p == c.player) continue;
-            if (p.squaredDistanceTo(c.player) <= 64 * 64) found.add(p);
+    /*
+     * Проверяются только блоки на прямых лучах видимости от глаз игрока.
+     * Сканирования скрытых/непрогруженных областей и обхода серверных ограничений нет.
+     */
+    private static boolean detectVisibleCave(MinecraftClient client) {
+        if (client.player == null || client.world == null) return false;
+
+        Vec3d eye = client.player.getCameraPosVec(1.0f);
+        for (int yawStep = 0; yawStep < 72; yawStep++) {
+            double yaw = Math.PI * 2.0 * yawStep / 72.0;
+            for (int pitchStep = -2; pitchStep <= 2; pitchStep++) {
+                double pitch = Math.toRadians(pitchStep * 10.0);
+                double horizontal = Math.cos(pitch);
+                Vec3d direction = new Vec3d(
+                    -Math.sin(yaw) * horizontal,
+                    -Math.sin(pitch),
+                    Math.cos(yaw) * horizontal
+                );
+
+                int darkCoveredAir = 0;
+                BlockPos previous = BlockPos.ORIGIN;
+                for (double distance = 1.0; distance <= 50.0; distance += 0.5) {
+                    Vec3d point = eye.add(direction.multiply(distance));
+                    BlockPos pos = BlockPos.ofFloored(point);
+                    if (pos.equals(previous)) continue;
+                    previous = pos;
+
+                    var state = client.world.getBlockState(pos);
+                    if (!state.isAir()) break;
+
+                    BlockPos ceiling = pos.up();
+                    BlockPos floor = pos.down();
+                    boolean enclosedVertically =
+                        client.world.getBlockState(ceiling).isOpaqueFullCube(client.world, ceiling)
+                        && client.world.getBlockState(floor).isOpaqueFullCube(client.world, floor);
+
+                    if (distance >= 3.0 && enclosedVertically && client.world.getLightLevel(pos) <= 7) {
+                        darkCoveredAir++;
+                        if (darkCoveredAir >= 3) return true;
+                    } else {
+                        darkCoveredAir = 0;
+                    }
+                }
+            }
         }
-        found.sort(Comparator.comparingDouble(p -> p.distanceTo(c.player)));
-        return found;
+        return false;
     }
 
-    private static final class HelperScreen extends Screen {
-        HelperScreen() { super(Text.literal("HELPER BOT")); }
-        @Override public boolean shouldPause() { return false; }
-        @Override public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
-            renderBackground(ctx, mouseX, mouseY, delta);
-            int w = 330, h = 238, x = (width-w)/2, y = (height-h)/2;
-            ctx.fill(x, y, x+w, y+h, 0xF0181B20);
-            ctx.fill(x, y, x+w, y+3, 0xFFE0AE45);
-            ctx.drawText(textRenderer, "HELPER BOT", x+18, y+17, 0xFFFFC85A, false);
-            ctx.drawText(textRenderer, "CLIENT UTILITY PANEL  /  1.21.4", x+18, y+34, 0xFF9299A5, false);
-            ctx.fill(x+16,y+56,x+w-16,y+57,0xFF343A43);
-            ctx.drawText(textRenderer, "[N] NEAR", x+18, y+72, 0xFFFFFFFF, false);
-            ctx.drawText(textRenderer, nearEnabled ? "ON" : "OFF", x+w-48, y+72, nearEnabled?0xFF7ED6A0:0xFFFF7777, false);
-            ctx.drawText(textRenderer, "Visible players within 64 blocks", x+18, y+90, 0xFFADB4BE, false);
-            List<PlayerEntity> ps = nearby(client);
-            int lineY = y+110;
-            if (!nearEnabled) ctx.drawText(textRenderer, "Module disabled", x+18, lineY, 0xFF8F98A4, false);
-            else if (ps.isEmpty()) ctx.drawText(textRenderer, "No visible players nearby", x+18, lineY, 0xFF8F98A4, false);
-            else for (PlayerEntity p : ps.subList(0, Math.min(3, ps.size()))) {
-                ctx.drawText(textRenderer, p.getName().getString(), x+18, lineY, 0xFFE5E8ED, false);
-                ctx.drawText(textRenderer, String.format("%.1fm", p.distanceTo(client.player)), x+w-70, lineY, 0xFFFFC85A, false);
-                lineY += 14;
-            }
-            ctx.fill(x+16,y+164,x+w-16,y+165,0xFF343A43);
-            ctx.drawText(textRenderer, "[C] ПОИСК ПЕЩЕР", x+18, y+179, 0xFFFFFFFF, false);
-            ctx.drawText(textRenderer, cavesEnabled ? "ON" : "OFF", x+w-48, y+179, cavesEnabled?0xFF7ED6A0:0xFFFF7777, false);
-            ctx.drawText(textRenderer, "Safe mode: visible openings only", x+18, y+198, 0xFFADB4BE, false);
-            ctx.drawText(textRenderer, "N / C — toggle    ESC — close", x+18, y+220, 0xFF8F98A4, false);
-            super.render(ctx, mouseX, mouseY, delta);
+    private static final class CaveStatusScreen extends Screen {
+        CaveStatusScreen() {
+            super(Text.literal("HELPER BOT"));
         }
-        @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-            if (keyCode == GLFW.GLFW_KEY_N) { nearEnabled = !nearEnabled; return true; }
-            if (keyCode == GLFW.GLFW_KEY_C) { cavesEnabled = !cavesEnabled; return true; }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+
+        @Override
+        public boolean shouldPause() {
+            return false;
+        }
+
+        @Override
+        public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
+            renderBackground(ctx, mouseX, mouseY, delta);
+            int w = 340;
+            int h = 142;
+            int x = (width - w) / 2;
+            int y = (height - h) / 2;
+
+            ctx.fill(x, y, x + w, y + h, 0xF0181B20);
+            ctx.fill(x, y, x + w, y + 3, 0xFFE0AE45);
+            ctx.drawText(textRenderer, "HELPER BOT", x + 20, y + 18, 0xFFFFC85A, false);
+            ctx.drawText(textRenderer, "ПОИСК ПЕЩЕР · РАДИУС 50 БЛОКОВ", x + 20, y + 43, 0xFFADB4BE, false);
+
+            String status = !scanComplete ? "АНАЛИЗ..." : caveFound ? "ПЕЩЕРА ЕСТЬ" : "ПЕЩЕРЫ НЕТ";
+            int color = !scanComplete ? 0xFFFFC85A : caveFound ? 0xFF7ED6A0 : 0xFFFF7777;
+            ctx.fill(x + 18, y + 66, x + w - 18, y + 112, 0xFF252A31);
+            int textWidth = textRenderer.getWidth(status);
+            ctx.drawText(textRenderer, status, x + (w - textWidth) / 2, y + 83, color, false);
+            ctx.drawText(textRenderer, "Обновление автоматическое · ESC — закрыть", x + 20, y + 123, 0xFF8F98A4, false);
+            super.render(ctx, mouseX, mouseY, delta);
         }
     }
 }
