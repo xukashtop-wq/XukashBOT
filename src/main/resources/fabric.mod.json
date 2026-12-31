@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "helperbot",
+  "id": "orehelp",
   "version": "${version}",
-  "name": "HELPER BOT",
-  "description": "Client-side helper panel with nearby visible player list and safe exploration tools.",
+  "name": "OreHelp",
+  "description": "Client-side cosmetic rank display for TAB and scoreboard.",
   "environment": "client",
-  "entrypoints": { "client": ["ru.xukash.helperbot.HelperBotClient"] },
+  "entrypoints": { "client": ["ru.xukash.orehelp.OreHelpClient"] },
+  "mixins": ["orehelp.mixins.json"],
   "depends": { "fabricloader": ">=0.16.10", "minecraft": "~1.21.4", "java": ">=21", "fabric-api": "*" }
 }
