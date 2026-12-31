@@ -11,7 +11,7 @@ import ru.xukash.orehelp.OreHelpClient;
 @Mixin(DrawContext.class)
 public abstract class DrawContextMixin {
     @ModifyVariable(
-        method = "drawTextWithShadow",
+        method = "drawTextWithShadow(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/Text;III)I",
         at = @At("HEAD"),
         argsOnly = true,
         ordinal = 0
