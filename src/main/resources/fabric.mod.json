@@ -1,22 +1,10 @@
 {
   "schemaVersion": 1,
-  "id": "xukashbot",
+  "id": "helperbot",
   "version": "${version}",
-  "name": "Bot Help",
-  "description": "Вспомогательный клиент с модулями ходьбы, добычи, фермы и PvP.",
-  "authors": [
-    "Xukash"
-  ],
+  "name": "HELPER BOT",
+  "description": "Client-side helper panel with nearby visible player list and safe exploration tools.",
   "environment": "client",
-  "entrypoints": {
-    "client": [
-      "top.xukash.xukashbot.XukashBotClient"
-    ]
-  },
-  "depends": {
-    "fabricloader": ">=0.16.0",
-    "minecraft": "~1.21.4",
-    "java": ">=21",
-    "fabric-api": "*"
-  }
+  "entrypoints": { "client": ["ru.xukash.helperbot.HelperBotClient"] },
+  "depends": { "fabricloader": ">=0.16.10", "minecraft": "~1.21.4", "java": ">=21", "fabric-api": "*" }
 }
